@@ -106,6 +106,25 @@ export async function getAutentiqueDocument(documentId: string) {
   return data.document
 }
 
+export async function expireAutentiqueDocument(documentId: string) {
+  const query = `mutation UpdateDocument($id: UUID!, $document: UpdateDocumentInput!) {
+    updateDocument(id: $id, document: $document) { id deadline_at }
+  }`
+  const response = await fetch(AUTENTIQUE_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${getToken()}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      query,
+      variables: { id: documentId, document: { deadline_at: new Date().toISOString() } },
+    }),
+  })
+  const data = await parseResponse<{ updateDocument: { id: string; deadline_at?: string | null } }>(response)
+  return data.updateDocument
+}
+
 export function mergeAutentiqueSignerStatus(
   configured: AutentiqueSignerInput[],
   remote: Array<any>,

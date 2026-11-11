@@ -6,6 +6,7 @@ export async function sendEmail(input: {
   to: string
   subject: string
   text: string
+  html?: string
   attachments?: Attachment[]
 }) {
   const host = process.env.SMTP_HOST ?? 'smtp.gmail.com'
@@ -16,7 +17,7 @@ export async function sendEmail(input: {
   const from = process.env.SMTP_FROM ?? user
   if (!user || !pass || !from) throw new Error('SMTP nao esta configurado para envio de cobrancas.')
 
-  const html = input.text
+  const fallbackHtml = input.text
     .split(/\r?\n/)
     .map((line) => line.trim() ? `<p style="margin:0 0 14px">${line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</p>` : '<br>')
     .join('')
@@ -26,7 +27,7 @@ export async function sendEmail(input: {
     from,
     subject: input.subject,
     text: input.text,
-    html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1c2434;line-height:1.6">${html}</div>`,
+    html: input.html ?? `<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1c2434;line-height:1.6">${fallbackHtml}</div>`,
     attachments: input.attachments,
   })
 }

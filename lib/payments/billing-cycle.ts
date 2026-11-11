@@ -262,6 +262,14 @@ export async function issueNextBillingCycle(input: {
   if (sale.lot.block.development?.companyId !== connection.companyId) {
     throw new Error('A conexao de pagamento pertence a outra empresa.')
   }
+  const developmentId = sale.lot.block.developmentId
+  if (!developmentId) throw new Error('A venda nao esta vinculada a um empreendimento.')
+  const boletoTerms = await db.developmentSettings.findUnique({
+    where: { developmentId },
+    select: { lateFinePercentage: true, monthlyLateInterestPercentage: true },
+  })
+  const finePercentage = String(boletoTerms?.lateFinePercentage ?? 0)
+  const interestPercentage = String(boletoTerms?.monthlyLateInterestPercentage ?? 0)
 
   const previousCycle = sale.billingCycles[0]
   const retryingCycle = previousCycle && ['issuing', 'failed'].includes(previousCycle.status)
@@ -338,8 +346,8 @@ export async function issueNextBillingCycle(input: {
         receivable,
         saleId: sale.id,
         billingType,
-        interestPercentage: input.interestPercentage,
-        finePercentage: input.finePercentage,
+        interestPercentage,
+        finePercentage,
       }))
     }
   } catch (error) {
@@ -426,6 +434,14 @@ export async function issueReceivableCharge(input: {
   if (receivable.sale.lot.block.development?.companyId !== connection.companyId) {
     throw new Error('A conexao de pagamento pertence a outra empresa.')
   }
+  const developmentId = receivable.sale.lot.block.developmentId
+  if (!developmentId) throw new Error('O recebivel nao esta vinculado a um empreendimento.')
+  const boletoTerms = await db.developmentSettings.findUnique({
+    where: { developmentId },
+    select: { lateFinePercentage: true, monthlyLateInterestPercentage: true },
+  })
+  const finePercentage = String(boletoTerms?.lateFinePercentage ?? 0)
+  const interestPercentage = String(boletoTerms?.monthlyLateInterestPercentage ?? 0)
   if (receivable.status === 'paid') {
     throw new Error('Nao e possivel emitir boleto para um recebivel pago.')
   }
@@ -451,8 +467,8 @@ export async function issueReceivableCharge(input: {
     saleId: receivable.saleId,
     billingType,
     chargeDueDate,
-    interestPercentage: input.interestPercentage,
-    finePercentage: input.finePercentage,
+    interestPercentage,
+    finePercentage,
   })
 
   await createFinancialAuditLog(db, {

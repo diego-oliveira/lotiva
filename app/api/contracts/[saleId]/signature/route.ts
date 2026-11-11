@@ -14,9 +14,15 @@ import { prisma } from '@/lib/prisma'
 import { hasDevelopmentPermission } from '@/lib/permissions'
 import { forbiddenResponse } from '@/lib/access-control'
 import { NextResponse } from 'next/server'
+import { Prisma } from '@/app/generated/prisma'
 
 export const runtime = 'nodejs'
 type Params = { params: Promise<{ saleId: string }> }
+
+function isAutentiqueDocumentNotFound(error: unknown) {
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase()
+  return message.includes('document_not_found') || message.includes('document not found')
+}
 
 async function getContract(saleId: string, userId: string) {
   return prisma.contract.findFirst({
@@ -139,7 +145,37 @@ export async function PATCH(_: Request, { params }: Params) {
       return NextResponse.json({ error: 'Contrato ainda nao foi enviado para assinatura.' }, { status: 400 })
     }
 
-    const remote = await getAutentiqueDocument(contract.signatureDocumentId)
+    let remote
+    try {
+      remote = await getAutentiqueDocument(contract.signatureDocumentId)
+      if (!remote) throw new Error('document_not_found')
+    } catch (error) {
+      if (contract.signatureEnvironment !== 'sandbox' || !isAutentiqueDocumentNotFound(error)) throw error
+
+      const updated = await prisma.contract.update({
+        where: { id: contract.id },
+        data: {
+          status: 'generated',
+          signatureProvider: null,
+          signatureEnvironment: null,
+          signatureDocumentId: null,
+          signatureStatus: null,
+          signatureSigners: Prisma.DbNull,
+          signatureSentAt: null,
+          signatureCompletedAt: null,
+          signatureSignedUrl: null,
+          events: {
+            create: {
+              userId: auth.originalSession.user.id,
+              type: 'signature_test_document_missing',
+              title: 'Envio de teste removido',
+              description: 'A referencia ao documento sandbox foi removida porque o documento nao existe mais na Autentique. O contrato pode ser regenerado e enviado novamente.',
+            },
+          },
+        },
+      })
+      return NextResponse.json({ ...updated, removedSandboxDocument: true })
+    }
     const signers = mergeAutentiqueSignerStatus(contract.signatureSigners as AutentiqueSignerInput[], remote.signatures ?? [])
     const status = deriveAutentiqueStatus(signers)
     const signedUrl = remote.files?.signed ?? remote.files?.pades ?? null

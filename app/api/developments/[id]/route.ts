@@ -15,6 +15,8 @@ function normalizeSettings(settings: any = {}) {
   return {
     reservationValidityDays: Number(settings.reservationValidityDays) || 7,
     defaultInterestRate: Number(settings.defaultInterestRate) || 0,
+    lateFinePercentage: Number(settings.lateFinePercentage) || 0,
+    monthlyLateInterestPercentage: Number(settings.monthlyLateInterestPercentage) || 0,
     interestCalculation: settings.interestCalculation || 'none',
     correctionIndex: settings.correctionIndex || 'none',
     correctionFrequency: settings.correctionFrequency || 'monthly',

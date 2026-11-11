@@ -78,6 +78,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const maxInstallments = asNumber(data.maxInstallments)
   const maxDownPaymentInstallments = asNumber(data.maxDownPaymentInstallments)
   const autoIssueBoletoDaysBefore = asNumber(data.autoIssueBoletoDaysBefore)
+  const lateFinePercentage = data.lateFinePercentage === undefined ? 0 : asNumber(data.lateFinePercentage)
+  const monthlyLateInterestPercentage = data.monthlyLateInterestPercentage === undefined ? 0 : asNumber(data.monthlyLateInterestPercentage)
   const overdueFirstReminderDays = asNumber(data.overdueFirstReminderDays)
   const overdueSecondReminderDays = asNumber(data.overdueSecondReminderDays)
   const automaticBoletoProvider = typeof data.automaticBoletoProvider === 'string' ? data.automaticBoletoProvider : 'auto'
@@ -124,6 +126,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
   if (autoIssueBoletoDaysBefore === null || autoIssueBoletoDaysBefore < 1 || autoIssueBoletoDaysBefore > 60) {
     errors.autoIssueBoletoDaysBefore = 'Informe antecedencia entre 1 e 60 dias.'
   }
+  if (lateFinePercentage === null || lateFinePercentage < 0 || lateFinePercentage > 10) {
+    errors.lateFinePercentage = 'Informe uma multa entre 0% e 10%.'
+  }
+  if (monthlyLateInterestPercentage === null || monthlyLateInterestPercentage < 0 || monthlyLateInterestPercentage > 10) {
+    errors.monthlyLateInterestPercentage = 'Informe juros mensais entre 0% e 10%.'
+  }
   if (!automaticBoletoProviders.has(automaticBoletoProvider)) {
     errors.automaticBoletoProvider = 'Selecione um provedor valido.'
   }
@@ -154,6 +162,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
       autoIssueBoleto: Boolean(data.autoIssueBoleto),
       autoIssueBoletoDaysBefore: Math.round(autoIssueBoletoDaysBefore!),
       automaticBoletoProvider,
+      lateFinePercentage: lateFinePercentage!,
+      monthlyLateInterestPercentage: monthlyLateInterestPercentage!,
       autoSendBoletoEmail: Boolean(data.autoSendBoletoEmail),
       overdueEmailEnabled: Boolean(data.overdueEmailEnabled),
       overdueFirstReminderDays: Math.round(overdueFirstReminderDays!),
@@ -182,6 +192,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
       autoIssueBoleto: Boolean(data.autoIssueBoleto),
       autoIssueBoletoDaysBefore: Math.round(autoIssueBoletoDaysBefore!),
       automaticBoletoProvider,
+      lateFinePercentage: lateFinePercentage!,
+      monthlyLateInterestPercentage: monthlyLateInterestPercentage!,
       autoSendBoletoEmail: Boolean(data.autoSendBoletoEmail),
       overdueEmailEnabled: Boolean(data.overdueEmailEnabled),
       overdueFirstReminderDays: Math.round(overdueFirstReminderDays!),

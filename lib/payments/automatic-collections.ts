@@ -34,6 +34,43 @@ function renderTemplate(template: string, variables: Record<string, string>) {
   return template.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_match, key: string) => variables[key.toLowerCase()] ?? '')
 }
 
+function escapeHtml(value: string) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
+}
+
+function collectionEmailHtml(input: {
+  title: string
+  message: string
+  development: string
+  installment: string
+  amount: string
+  dueDate: string
+  actionUrl?: string
+  actionLabel: string
+  attachmentAvailable: boolean
+}) {
+  const paragraphs = input.message
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `<p style="margin:0 0 14px;color:#475569;font-size:15px;line-height:1.7">${escapeHtml(line)}</p>`)
+    .join('')
+  let safeActionUrl: string | undefined
+  try {
+    const parsed = input.actionUrl ? new URL(input.actionUrl) : null
+    if (parsed && ['http:', 'https:'].includes(parsed.protocol)) safeActionUrl = parsed.toString()
+  } catch {
+    // A provider may return no URL; the boleto can still be attached to the message.
+  }
+  const action = safeActionUrl
+    ? `<p style="margin:26px 0;text-align:center"><a href="${escapeHtml(safeActionUrl)}" style="display:inline-block;background:#4353e8;border-radius:10px;color:#ffffff;font-size:15px;font-weight:700;line-height:48px;padding:0 28px;text-decoration:none">${escapeHtml(input.actionLabel)}</a></p>`
+    : input.attachmentAvailable
+      ? '<div style="margin:24px 0;padding:14px 16px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc;color:#475569;font-size:14px">O boleto está anexado a este e-mail.</div>'
+      : ''
+
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light"></head><body style="margin:0;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#182230"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(input.title)} · ${escapeHtml(input.installment)} · ${escapeHtml(input.amount)}</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f9;padding:32px 12px"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden"><tr><td style="height:6px;background:#4353e8;font-size:0;line-height:0">&nbsp;</td></tr><tr><td style="padding:30px 32px 12px"><div style="color:#4353e8;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase">${escapeHtml(input.development)}</div><h1 style="margin:12px 0 18px;color:#182230;font-size:25px;line-height:1.25">${escapeHtml(input.title)}</h1>${paragraphs}</td></tr><tr><td style="padding:4px 32px 8px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc"><tr><td style="padding:16px 18px;color:#64748b;font-size:13px">${escapeHtml(input.installment)}<br><strong style="display:inline-block;margin-top:5px;color:#182230;font-size:22px">${escapeHtml(input.amount)}</strong></td><td align="right" style="padding:16px 18px;color:#64748b;font-size:13px">Vencimento<br><strong style="display:inline-block;margin-top:5px;color:#182230;font-size:15px">${escapeHtml(input.dueDate)}</strong></td></tr></table>${action}</td></tr><tr><td style="padding:8px 32px 28px;color:#64748b;font-size:13px;line-height:1.6">Mensagem enviada pelo Lotiva em nome do empreendimento.</td></tr></table><div style="padding:18px 8px;color:#94a3b8;font-size:11px;text-align:center">Este e-mail foi enviado automaticamente. Em caso de dúvida, fale com a equipe do empreendimento.</div></td></tr></table></body></html>`
+}
+
 async function claimEmail(input: { receivableId: string; category: string; key: string; message: string }) {
   const now = new Date()
   const staleBefore = new Date(now.getTime() - 30 * 60_000)
@@ -64,11 +101,12 @@ async function sendLoggedEmail(input: {
   subject: string
   message: string
   attachments?: { filename: string; content: Buffer; contentType: string }[]
+  html?: string
 }) {
   const log = await claimEmail({ receivableId: input.receivableId, category: input.category, key: input.key, message: input.message })
   if (!log) return false
   try {
-    await sendEmail({ to: input.to, subject: input.subject, text: input.message, attachments: input.attachments })
+    await sendEmail({ to: input.to, subject: input.subject, text: input.message, html: input.html, attachments: input.attachments })
     await prisma.receivableContactLog.update({ where: { id: log.id }, data: { deliveryStatus: 'sent' } })
     return true
   } catch (error) {
@@ -102,6 +140,17 @@ async function boletoEmailContent(input: {
     to: input.receivable.sale.user.email,
     subject: renderTemplate(input.settings.boletoEmailSubject, variables),
     message: renderTemplate(input.settings.boletoEmailTemplate, variables),
+    html: collectionEmailHtml({
+      title: 'Seu boleto está disponível',
+      message: renderTemplate(input.settings.boletoEmailTemplate, { ...variables, link_boleto: '' }),
+      development: variables.empreendimento,
+      installment: variables.parcela,
+      amount: variables.valor,
+      dueDate: variables.vencimento,
+      actionUrl: input.charge.invoiceUrl || input.charge.bankSlipUrl || undefined,
+      actionLabel: 'Abrir boleto',
+      attachmentAvailable: Boolean(attachment),
+    }),
     attachments: attachment ? [attachment] : undefined,
   }
 }
@@ -128,14 +177,15 @@ export async function processAutomaticCollections(
           orderBy: [{ provider: 'asc' }, { createdAt: 'asc' }],
         })
       : []
+    const configuredConnection = settings.automaticBoletoProvider === 'auto'
+      ? null
+      : activeConnections.find((item) => item.provider === settings.automaticBoletoProvider) ?? null
     const connection = !settings.autoIssueBoleto
       ? null
-      : settings.automaticBoletoProvider === 'auto'
-        ? activeConnections.length === 1 ? activeConnections[0] : null
-        : activeConnections.find((item) => item.provider === settings.automaticBoletoProvider) ?? null
+      : configuredConnection ?? (activeConnections.length === 1 ? activeConnections[0] : null)
     if (settings.autoIssueBoleto && !connection) {
       report.skipped += 1
-      if (settings.automaticBoletoProvider === 'auto' && activeConnections.length > 1) {
+      if (activeConnections.length > 1) {
         report.providerSelectionRequired += 1
         console.warn('[automatic-collections] provider selection required', { developmentId: settings.developmentId, activeProviders: activeConnections.map((item) => item.provider) })
       }
@@ -256,6 +306,17 @@ export async function processAutomaticCollections(
             to: receivable.sale.user.email,
             subject: renderTemplate(subjectTemplate, variables),
             message: renderTemplate(messageTemplate, variables),
+            html: collectionEmailHtml({
+              title: 'Parcela em aberto',
+              message: renderTemplate(messageTemplate, { ...variables, link_boleto: '' }),
+              development: variables.empreendimento,
+              installment: variables.parcela,
+              amount: variables.valor,
+              dueDate: variables.vencimento,
+              actionUrl: overdueLink.startsWith('http') ? overdueLink : undefined,
+              actionLabel: 'Abrir boleto atualizado',
+              attachmentAvailable: Boolean(overdueAttachments?.length),
+            }),
             attachments: overdueAttachments,
           })
           if (sent) report.overdueEmailsSent += 1

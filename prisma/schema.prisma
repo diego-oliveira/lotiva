@@ -80,6 +80,8 @@ model DevelopmentSettings {
   autoIssueBoleto          Boolean  @default(false)
   autoIssueBoletoDaysBefore Int    @default(7)
   automaticBoletoProvider  String   @default("auto")
+  lateFinePercentage      Float    @default(0)
+  monthlyLateInterestPercentage Float @default(0)
   autoSendBoletoEmail      Boolean  @default(false)
   overdueEmailEnabled      Boolean  @default(false)
   overdueFirstReminderDays Int     @default(3)
@@ -187,6 +189,7 @@ model User {
   partnerSettlementsClosed PartnerSettlement[] @relation("PartnerSettlementCloser")
   partnerPaymentsCreated PartnerPayment[]
   partnerSettlementRevisions PartnerSettlementRevision[]
+  contractRevisionsCreated ContractRevision[]
   receivableContactLogs ReceivableContactLog[]
   impersonationSessionsStarted ImpersonationSession[] @relation("ImpersonationActor")
   impersonationSessionsReceived ImpersonationSession[] @relation("ImpersonationTarget")
@@ -578,9 +581,26 @@ model Contract {
   sale                    Sale                     @relation(fields: [saleId], references: [id])
   documentTemplateVersion DocumentTemplateVersion? @relation(fields: [documentTemplateVersionId], references: [id], onDelete: SetNull)
   events                  ContractEvent[]
+  revisions               ContractRevision[]
 
   @@index([documentTemplateVersionId])
   @@index([signatureProvider, signatureStatus])
+}
+
+model ContractRevision {
+  id          String   @id @default(uuid())
+  contractId  String
+  version     Int
+  reason      String?
+  snapshot    Json
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([contractId, version])
+  @@index([createdAt])
 }
 
 model DocumentTemplate {

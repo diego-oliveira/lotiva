@@ -8,6 +8,21 @@ interface ContractViewerProps {
   onClose: () => void;
 }
 
+type BuyerData = {
+  id: string; name: string; email: string; cpf?: string | null; rg?: string | null
+  birthDate?: string | null; profession?: string | null; birthplace?: string | null; maritalStatus?: string | null
+  address?: string | null; addressNumber?: string | null; addressComplement?: string | null
+  neighborhood?: string | null; city?: string | null; state?: string | null; zipCode?: string | null
+}
+
+const buyerFields: Array<{ key: keyof Omit<BuyerData, 'id'>; label: string; type?: string }> = [
+  { key: 'name', label: 'Nome completo' }, { key: 'email', label: 'Email', type: 'email' },
+  { key: 'cpf', label: 'CPF' }, { key: 'rg', label: 'RG' }, { key: 'birthDate', label: 'Data de nascimento', type: 'date' },
+  { key: 'profession', label: 'Profissao' }, { key: 'birthplace', label: 'Naturalidade' }, { key: 'maritalStatus', label: 'Estado civil' },
+  { key: 'address', label: 'Endereco' }, { key: 'addressNumber', label: 'Numero' }, { key: 'addressComplement', label: 'Complemento' },
+  { key: 'neighborhood', label: 'Bairro' }, { key: 'city', label: 'Cidade' }, { key: 'state', label: 'UF' }, { key: 'zipCode', label: 'CEP' },
+]
+
 type ContractMeta = {
   contractNumber: string
   status: string
@@ -32,6 +47,7 @@ type ContractMeta = {
       rejectedAt?: string | null
     }>
   } | null
+  revisions?: Array<{ id: string; version: number; reason?: string | null; createdAt: string; status?: string; signatureStatus?: string | null; hasPdf: boolean; hasSignedPdf: boolean }>
   missingFields: string[]
   currentDocumentTemplate?: {
     id: string
@@ -49,7 +65,8 @@ type ContractMeta = {
     downPayment: number
     installmentCount: number
     installmentValue: number
-    user: { name: string; email: string }
+    user: BuyerData
+    participants: BuyerData[]
     lot: { identifier: string; block: { identifier: string; development: { name: string } } }
   }
   events: Array<{ id: string; title: string; description?: string | null; createdAt: string }>
@@ -76,6 +93,9 @@ export default function ContractViewer({
   const [showSignatureDialog, setShowSignatureDialog] = useState(false);
   const [includeBrokerWitness, setIncludeBrokerWitness] = useState(false);
   const [signatureLoading, setSignatureLoading] = useState(false);
+  const [editingBuyer, setEditingBuyer] = useState<BuyerData | null>(null)
+  const [buyerForm, setBuyerForm] = useState<Partial<BuyerData>>({})
+  const [buyerSaving, setBuyerSaving] = useState(false)
 
   useEffect(() => {
     if (isOpen && saleId) {
@@ -272,6 +292,32 @@ export default function ContractViewer({
     }
   };
 
+  const startBuyerCorrection = (buyer: BuyerData) => {
+    setEditingBuyer(buyer)
+    setBuyerForm({ ...buyer, birthDate: buyer.birthDate ? new Date(buyer.birthDate).toISOString().slice(0, 10) : '' })
+    setError(null)
+  }
+
+  const saveBuyerCorrection = async () => {
+    if (!editingBuyer) return
+    setBuyerSaving(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/contracts/${saleId}/buyer-data`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: editingBuyer.id, ...buyerForm }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || 'Nao foi possivel salvar os dados do comprador.')
+      setEditingBuyer(null)
+      await fetchContract()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nao foi possivel salvar os dados do comprador.')
+    } finally {
+      setBuyerSaving(false)
+    }
+  }
+
   useEffect(() => {
     const signature = contractMeta?.signature;
     if (!isOpen || !signature?.documentId || signature.status === 'signed' || signature.status === 'rejected') return;
@@ -301,15 +347,13 @@ export default function ContractViewer({
           <div className='flex flex-wrap items-center gap-3'>
             {contractReady && (
               <>
-                {!contractMeta?.signature && (
-                  <button
-                    onClick={() => setShowRegenerateDialog(true)}
-                    className='inline-flex items-center rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 transition hover:bg-amber-100'
-                    title='Regenerar contrato'
-                  >
-                    Regenerar
-                  </button>
-                )}
+                <button
+                  onClick={() => setShowRegenerateDialog(true)}
+                  className='inline-flex items-center rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 transition hover:bg-amber-100'
+                  title='Gerar nova versao do contrato'
+                >
+                  {contractMeta?.signature ? 'Gerar nova versao' : 'Regenerar'}
+                </button>
 
                 <a
                   href={`/api/contracts/${saleId}/docx`}
@@ -340,7 +384,7 @@ export default function ContractViewer({
                   {pdfDownloading ? 'Gerando PDF...' : 'Baixar PDF'}
                 </button>
 
-                <button
+                {contractMeta?.status !== 'outdated' && <button
                   onClick={() => setShowEmailDialog(true)}
                   className='inline-flex items-center rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100'
                   title='Enviar por email'
@@ -359,9 +403,9 @@ export default function ContractViewer({
                     />
                   </svg>
                   Enviar email
-                </button>
+                </button>}
 
-                {!contractMeta?.signature ? (
+                {contractMeta?.status !== 'outdated' && (!contractMeta?.signature ? (
                   <button
                     onClick={() => setShowSignatureDialog(true)}
                     className='inline-flex items-center rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm font-semibold text-violet-700 transition hover:bg-violet-100'
@@ -376,7 +420,7 @@ export default function ContractViewer({
                   >
                     {signatureLoading ? 'Atualizando...' : 'Atualizar assinaturas'}
                   </button>
-                )}
+                ))}
               </>
             )}
 
@@ -449,6 +493,19 @@ export default function ContractViewer({
                   <p><span className='font-semibold text-foreground'>Entrada:</span> {formatCurrency(contractMeta.sale.downPayment)}</p>
                   <p><span className='font-semibold text-foreground'>Parcelas:</span> {contractMeta.sale.installmentCount}x de {formatCurrency(contractMeta.sale.installmentValue)}</p>
                 </div>
+                <div className='mt-4 border-t border-border pt-3'>
+                  <p className='text-xs font-semibold uppercase tracking-wide text-muted'>Compradores</p>
+                  {[contractMeta.sale.user, ...contractMeta.sale.participants].map((buyer) => (
+                    <div key={buyer.id} className='mt-2 flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2'>
+                      <div className='min-w-0'>
+                        <p className='truncate text-xs font-semibold text-foreground'>{buyer.name}</p>
+                        <p className='truncate text-xs text-muted'>{buyer.email}</p>
+                      </div>
+                      <button type='button' onClick={() => startBuyerCorrection(buyer)} className='shrink-0 text-xs font-semibold text-primary hover:underline'>Corrigir dados</button>
+                    </div>
+                  ))}
+                  <p className='mt-2 text-xs leading-5 text-muted'>O cadastro do cliente e compartilhado entre empreendimentos. A correcao exige gerar uma nova versao do contrato.</p>
+                </div>
               </div>
             )}
 
@@ -474,6 +531,25 @@ export default function ContractViewer({
                     Baixar contrato assinado
                   </a>
                 )}
+              </div>
+            )}
+
+            {contractMeta?.revisions && contractMeta.revisions.length > 0 && (
+              <div className='rounded-2xl border border-border bg-surface-secondary p-4'>
+                <p className='text-sm font-semibold text-foreground'>Versoes anteriores</p>
+                <div className='mt-3 space-y-3'>
+                  {contractMeta.revisions.map((revision) => (
+                    <div key={revision.id} className='rounded-xl border border-border bg-white p-3'>
+                      <p className='text-sm font-semibold text-foreground'>Versao {revision.version} · {getStatusLabel(revision.status)}</p>
+                      <p className='mt-1 text-xs text-muted'>{formatDate(revision.createdAt)}{revision.signatureStatus ? ` · Assinatura: ${revision.signatureStatus === 'partially_signed' ? 'parcial' : revision.signatureStatus}` : ''}</p>
+                      {revision.reason && <p className='mt-1 text-xs text-muted'>{revision.reason}</p>}
+                      <div className='mt-2 flex flex-wrap gap-3 text-xs font-semibold text-primary'>
+                        {revision.hasPdf && <a href={`/api/contracts/${saleId}/revisions/${revision.id}`}>Baixar PDF</a>}
+                        {revision.hasSignedPdf && <a href={`/api/contracts/${saleId}/revisions/${revision.id}?type=signed`}>Baixar assinado</a>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -620,6 +696,7 @@ export default function ContractViewer({
             <p className='mt-2 text-sm leading-6 text-muted'>
               O contrato sera recriado com os dados atuais da venda, cliente e configuracao do empreendimento.
             </p>
+            {contractMeta?.signature && <p className='mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-900'>Esta acao encerra solicitacoes de assinatura ainda pendentes. Assinaturas ja concluidas e a versao anterior do documento ficam preservadas no historico.</p>}
             <label className='mt-5 block'>
               <span className='mb-2 block text-sm font-semibold text-foreground'>Motivo</span>
               <textarea
@@ -654,6 +731,33 @@ export default function ContractViewer({
               <button onClick={() => generateContract(true, regenerationReason, useOriginalTemplate)} disabled={!regenerationReason.trim()} className='rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:bg-primary-strong disabled:opacity-60'>
                 Regenerar
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editingBuyer && (
+        <div className='fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 px-4 py-6'>
+          <div className='max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl'>
+            <div className='flex items-start justify-between gap-4 border-b border-border pb-4'>
+              <div>
+                <h4 className='text-lg font-semibold text-foreground'>Corrigir dados do comprador</h4>
+                <p className='mt-1 text-sm text-muted'>Apenas dados cadastrais usados no contrato.</p>
+              </div>
+              <button type='button' onClick={() => setEditingBuyer(null)} className='rounded-lg border border-border px-3 py-2 text-sm'>Fechar</button>
+            </div>
+            <div className='mt-4 grid gap-4 sm:grid-cols-2'>
+              {buyerFields.map(({ key, label, type }) => (
+                <label key={key} className='block'>
+                  <span className='mb-1 block text-sm font-medium text-foreground'>{label}</span>
+                  <input type={type ?? 'text'} value={String(buyerForm[key] ?? '')} onChange={(event) => setBuyerForm((form) => ({ ...form, [key]: event.target.value }))} className='w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary' />
+                </label>
+              ))}
+            </div>
+            <p className='mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900'>O cadastro e compartilhado com outros empreendimentos. A versao atual sera preservada; depois de salvar, gere uma nova versao antes de enviar novamente.</p>
+            <div className='mt-5 flex justify-end gap-3'>
+              <button type='button' onClick={() => setEditingBuyer(null)} disabled={buyerSaving} className='rounded-xl border border-border px-4 py-2.5 text-sm font-semibold'>Cancelar</button>
+              <button type='button' onClick={() => void saveBuyerCorrection()} disabled={buyerSaving} className='rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60'>{buyerSaving ? 'Salvando...' : 'Salvar correcao'}</button>
             </div>
           </div>
         </div>

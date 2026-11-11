@@ -40,6 +40,8 @@ type DevelopmentSettings = {
   autoIssueBoleto: boolean
   autoIssueBoletoDaysBefore: number
   automaticBoletoProvider: 'auto' | 'asaas' | 'inter'
+  lateFinePercentage: number
+  monthlyLateInterestPercentage: number
   autoSendBoletoEmail: boolean
   overdueEmailEnabled: boolean
   overdueFirstReminderDays: number
@@ -93,6 +95,8 @@ const defaultSettings: DevelopmentSettingsFormData = {
   autoIssueBoleto: false,
   autoIssueBoletoDaysBefore: 7,
   automaticBoletoProvider: 'auto',
+  lateFinePercentage: 0,
+  monthlyLateInterestPercentage: 0,
   autoSendBoletoEmail: false,
   overdueEmailEnabled: false,
   overdueFirstReminderDays: 3,
@@ -218,6 +222,8 @@ export default function DevelopmentForm({
       if (settingsData.allowDownPaymentInstallments && (settingsData.maxDownPaymentInstallments < 2 || settingsData.maxDownPaymentInstallments > 24)) newErrors.maxDownPaymentInstallments = 'Informe entre 2 e 24 parcelas.'
       if (settingsData.paymentMethods.length === 0) newErrors.paymentMethods = 'Selecione pelo menos uma forma de pagamento.'
       if (settingsData.autoIssueBoletoDaysBefore < 1 || settingsData.autoIssueBoletoDaysBefore > 60) newErrors.autoIssueBoletoDaysBefore = 'Informe entre 1 e 60 dias.'
+      if (settingsData.lateFinePercentage < 0 || settingsData.lateFinePercentage > 10) newErrors.lateFinePercentage = 'Informe entre 0% e 10%.'
+      if (settingsData.monthlyLateInterestPercentage < 0 || settingsData.monthlyLateInterestPercentage > 10) newErrors.monthlyLateInterestPercentage = 'Informe juros mensais entre 0% e 10%.'
       if (settingsData.overdueFirstReminderDays < 1 || settingsData.overdueFirstReminderDays > 60) newErrors.overdueFirstReminderDays = 'Informe entre 1 e 60 dias.'
       if (settingsData.overdueSecondReminderDays <= settingsData.overdueFirstReminderDays || settingsData.overdueSecondReminderDays > 90) newErrors.overdueSecondReminderDays = 'O segundo aviso deve ser posterior ao primeiro e ocorrer em ate 90 dias.'
     }
@@ -554,20 +560,31 @@ export default function DevelopmentForm({
             <section className='mt-5 rounded-2xl border border-border bg-surface-secondary p-5'>
               <h3 className='text-base font-semibold text-foreground'>Automação de cobranças</h3>
               <p className='mt-1 text-sm text-muted'>Configure a emissão de boletos e os e-mails deste empreendimento. As automações começam desativadas.</p>
+              <div className='mt-4 rounded-xl border border-border bg-surface p-4'>
+                <h4 className='text-sm font-semibold text-foreground'>Encargos por atraso nos boletos</h4>
+                <p className='mt-1 text-xs text-muted'>Essas condições serão usadas em novas emissões manuais e automáticas.</p>
+                <div className='mt-4 grid gap-4 sm:grid-cols-2'>
+                  <label className='block'><span className='mb-2 block text-sm font-semibold text-foreground'>Multa após vencimento (%)</span><NumberTextInput min={0} max={10} step='0.01' value={settingsData.lateFinePercentage} onValueChange={(value) => updateSettingNumber('lateFinePercentage', value)} className={`w-full rounded-xl border bg-surface px-4 py-3 text-sm text-foreground ${errors.lateFinePercentage ? 'border-red-300' : 'border-border'}`} />{errors.lateFinePercentage && <p className='mt-2 text-sm text-red-600'>{errors.lateFinePercentage}</p>}</label>
+                  <label className='block'><span className='mb-2 block text-sm font-semibold text-foreground'>Juros mensal (%)</span><NumberTextInput min={0} max={10} step='0.01' value={settingsData.monthlyLateInterestPercentage} onValueChange={(value) => updateSettingNumber('monthlyLateInterestPercentage', value)} className={`w-full rounded-xl border bg-surface px-4 py-3 text-sm text-foreground ${errors.monthlyLateInterestPercentage ? 'border-red-300' : 'border-border'}`} />{errors.monthlyLateInterestPercentage && <p className='mt-2 text-sm text-red-600'>{errors.monthlyLateInterestPercentage}</p>}</label>
+                </div>
+              </div>
               <label className='mt-4 flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold text-foreground'>
                 <input type='checkbox' checked={settingsData.autoIssueBoleto} onChange={(event) => setSettingsData((current) => ({ ...current, autoIssueBoleto: event.target.checked }))} className='mt-1' />
                 <span>Gerar boletos automaticamente antes do vencimento</span>
               </label>
               {settingsData.autoIssueBoleto && <div className='mt-4 grid gap-4 sm:grid-cols-2'>
-                <label className='block'>
-                  <span className='mb-2 block text-sm font-semibold text-foreground'>Provedor para emissão automática</span>
-                  <select name='automaticBoletoProvider' value={settingsData.automaticBoletoProvider} onChange={updateSettingText} className='w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-foreground'>
-                    <option value='auto'>Usar automaticamente se houver apenas um ativo</option>
-                    <option value='asaas'>Asaas</option>
-                    <option value='inter'>Banco Inter</option>
-                  </select>
-                  <p className='mt-2 text-xs text-muted'>Se houver mais de um provedor ativo, escolha qual deve emitir os boletos.</p>
-                </label>
+                <fieldset className='sm:col-span-2'>
+                  <legend className='mb-2 text-sm font-semibold text-foreground'>Provedor para emissão automática</legend>
+                  <div className='grid gap-2 sm:grid-cols-2'>
+                    {([['asaas', 'Asaas'], ['inter', 'Banco Inter']] as const).map(([value, label]) => (
+                      <label key={value} className='flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm font-medium text-foreground'>
+                        <input type='radio' name='automaticBoletoProvider' checked={settingsData.automaticBoletoProvider === value} onChange={() => setSettingsData((current) => ({ ...current, automaticBoletoProvider: value }))} className='h-4 w-4 border-border text-primary focus:ring-primary' />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  <p className='mt-2 text-xs text-muted'>Sem uma opção marcada, o sistema usa o único provedor ativo. Se os dois estiverem ativos, marque qual deve emitir.</p>
+                </fieldset>
                 <label className='block max-w-xs'>
                 <span className='mb-2 block text-sm font-semibold text-foreground'>Antecedência (dias)</span>
                 <NumberTextInput min={1} max={60} value={settingsData.autoIssueBoletoDaysBefore} onValueChange={(value) => updateSettingNumber('autoIssueBoletoDaysBefore', Math.trunc(value))} className={`w-full rounded-xl border bg-surface px-4 py-3 text-sm text-foreground ${errors.autoIssueBoletoDaysBefore ? 'border-red-300' : 'border-border'}`} />

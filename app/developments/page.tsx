@@ -27,6 +27,8 @@ interface Development {
     autoIssueBoleto: boolean
     autoIssueBoletoDaysBefore: number
     automaticBoletoProvider: 'auto' | 'asaas' | 'inter'
+    lateFinePercentage: number
+    monthlyLateInterestPercentage: number
     autoSendBoletoEmail: boolean
     overdueEmailEnabled: boolean
     overdueFirstReminderDays: number

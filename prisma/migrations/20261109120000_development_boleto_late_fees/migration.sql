@@ -1,0 +1,3 @@
+ALTER TABLE "DevelopmentSettings"
+  ADD COLUMN "lateFinePercentage" DOUBLE PRECISION NOT NULL DEFAULT 0,
+  ADD COLUMN "dailyInterestPercentage" DOUBLE PRECISION NOT NULL DEFAULT 0;

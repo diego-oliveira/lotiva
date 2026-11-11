@@ -24,6 +24,7 @@ export async function GET(req: Request, { params }: Params) {
         sale: {
           include: {
             user: true,
+            participants: { include: { user: true } },
             lot: {
               include: {
                 block: {
@@ -56,6 +57,7 @@ export async function GET(req: Request, { params }: Params) {
             template: { select: { id: true, name: true } },
           },
         },
+        revisions: { orderBy: { version: 'desc' } },
       }
     })
 
@@ -96,6 +98,19 @@ export async function GET(req: Request, { params }: Params) {
           version: contract.documentTemplateVersion.version,
           currentPublishedVersion: contract.sale.lot.block.development?.documentTemplate?.versions[0]?.version ?? null,
         } : null,
+        revisions: contract.revisions.map((revision) => {
+          const snapshot = revision.snapshot as Record<string, unknown>
+          return {
+            id: revision.id,
+            version: revision.version,
+            reason: revision.reason,
+            createdAt: revision.createdAt,
+            status: snapshot.status,
+            signatureStatus: snapshot.signatureStatus,
+            hasPdf: Boolean(snapshot.pdfPath),
+            hasSignedPdf: Boolean((snapshot.signatureSignedPdfPath || snapshot.signatureSignedUrl) && snapshot.signatureStatus === 'signed'),
+          }
+        }),
         missingFields: [],
         sale: {
           id: contract.sale.id,
@@ -107,7 +122,27 @@ export async function GET(req: Request, { params }: Params) {
             id: contract.sale.user.id,
             name: contract.sale.user.name,
             email: contract.sale.user.email,
+            cpf: contract.sale.user.cpf,
+            rg: contract.sale.user.rg,
+            birthDate: contract.sale.user.birthDate,
+            profession: contract.sale.user.profession,
+            birthplace: contract.sale.user.birthplace,
+            maritalStatus: contract.sale.user.maritalStatus,
+            address: contract.sale.user.address,
+            addressNumber: contract.sale.user.addressNumber,
+            addressComplement: contract.sale.user.addressComplement,
+            neighborhood: contract.sale.user.neighborhood,
+            city: contract.sale.user.city,
+            state: contract.sale.user.state,
+            zipCode: contract.sale.user.zipCode,
           },
+          participants: contract.sale.participants.map(({ user }) => ({
+            id: user.id, name: user.name, email: user.email, cpf: user.cpf, rg: user.rg,
+            birthDate: user.birthDate, profession: user.profession, birthplace: user.birthplace,
+            maritalStatus: user.maritalStatus, address: user.address, addressNumber: user.addressNumber,
+            addressComplement: user.addressComplement, neighborhood: user.neighborhood, city: user.city,
+            state: user.state, zipCode: user.zipCode,
+          })),
           lot: {
             id: contract.sale.lot.id,
             identifier: contract.sale.lot.identifier,

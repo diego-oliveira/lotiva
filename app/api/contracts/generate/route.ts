@@ -5,6 +5,9 @@ import { NextResponse } from 'next/server'
 import { hasDevelopmentPermission } from '@/lib/permissions'
 import { generateContractNumber } from '@/lib/document-templates'
 import { generateContractDocuments } from '@/lib/contractDocuments'
+import { Prisma } from '@/app/generated/prisma'
+import { deriveAutentiqueStatus, expireAutentiqueDocument, getAutentiqueDocument, mergeAutentiqueSignerStatus, type AutentiqueSignerInput } from '@/lib/autentique'
+import { archiveSignedPdf, isAutentiqueDocumentNotFound, preserveContractRevision } from '@/lib/contracts/revisions'
 
 export async function POST(req: Request) {
   const auth = await requireAuthenticatedUser()
@@ -77,10 +80,8 @@ export async function POST(req: Request) {
       })
     }
 
-    if (sale.contract?.signatureDocumentId) {
-      return NextResponse.json({
-        error: 'O contrato ja foi enviado para assinatura e nao pode ser regenerado.',
-      }, { status: 409 })
+    if (force && sale.contract && !String(reason ?? '').trim()) {
+      return NextResponse.json({ error: 'Informe o motivo da regeneracao.' }, { status: 400 })
     }
 
     const contractNumber = sale.contract?.contractNumber ?? generateContractNumber()
@@ -115,8 +116,42 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Nao foi possivel gerar o arquivo DOCX.' }, { status: 500 })
     }
 
+    let previousSignatureStatus = sale.contract?.signatureStatus ?? null
+    let revisionSource: (NonNullable<typeof sale.contract> & { signatureSignedPdfPath?: string | null }) | null = sale.contract
+    if (sale.contract?.signatureDocumentId) {
+      try {
+        const remote = await getAutentiqueDocument(sale.contract.signatureDocumentId)
+        const remoteSigners = mergeAutentiqueSignerStatus(
+          Array.isArray(sale.contract.signatureSigners) ? sale.contract.signatureSigners as AutentiqueSignerInput[] : [],
+          remote.signatures ?? [],
+        )
+        previousSignatureStatus = deriveAutentiqueStatus(remoteSigners)
+        if (previousSignatureStatus !== 'signed') {
+          await expireAutentiqueDocument(sale.contract.signatureDocumentId)
+        }
+        const signedUrl = remote.files?.signed ?? remote.files?.pades ?? sale.contract.signatureSignedUrl
+        const signatureSignedPdfPath = previousSignatureStatus === 'signed' ? await archiveSignedPdf(signedUrl) : null
+        revisionSource = {
+          ...sale.contract,
+          signatureStatus: previousSignatureStatus,
+          signatureSigners: remoteSigners,
+          signatureSignedUrl: signedUrl,
+          signatureSignedPdfPath,
+          signatureCompletedAt: previousSignatureStatus === 'signed' ? new Date() : sale.contract.signatureCompletedAt,
+          status: previousSignatureStatus === 'signed' ? 'signed' : previousSignatureStatus === 'rejected' ? 'signature_rejected' : 'sent_for_signature',
+        }
+      } catch (error) {
+        if (!isAutentiqueDocumentNotFound(error)) throw error
+        previousSignatureStatus = sale.contract.signatureStatus ?? 'document_not_found'
+        if (sale.contract.signatureStatus === 'signed' && sale.contract.signatureSignedUrl) {
+          revisionSource = { ...sale.contract, signatureSignedPdfPath: await archiveSignedPdf(sale.contract.signatureSignedUrl) }
+        }
+      }
+    }
+
     const contract = await prisma.$transaction(async (tx) => {
       if (sale.contract) {
+        await preserveContractRevision(tx, revisionSource ?? sale.contract, currentUserId, String(reason || '').trim() || null)
         const updated = await tx.contract.update({
           where: { id: sale.contract.id },
           data: {
@@ -128,6 +163,14 @@ export async function POST(req: Request) {
             emailSent: false,
             emailSentAt: null,
             documentTemplateVersionId: templateVersion.id,
+            signatureProvider: null,
+            signatureEnvironment: null,
+            signatureDocumentId: null,
+            signatureStatus: null,
+            signatureSigners: Prisma.DbNull,
+            signatureSentAt: null,
+            signatureCompletedAt: null,
+            signatureSignedUrl: null,
           },
         })
 
@@ -137,7 +180,7 @@ export async function POST(req: Request) {
             userId: currentUserId,
             type: 'regenerated',
             title: 'Contrato regenerado',
-            description: reason || 'Contrato regenerado a partir dos dados atuais da venda.',
+            description: `${reason || 'Contrato regenerado a partir dos dados atuais da venda.'}${sale.contract.signatureDocumentId ? ` Versao anterior: ${previousSignatureStatus === 'signed' ? 'assinada e preservada' : previousSignatureStatus === 'partially_signed' ? 'assinatura parcial encerrada e preservada' : 'solicitacao de assinatura encerrada e preservada'}.` : ''}`,
           },
         })
 
