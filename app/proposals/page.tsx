@@ -9,6 +9,7 @@ type Proposal = {
   id: string
   status: string
   canReview: boolean
+  canCancel?: boolean
   exceptionReasons?: string | null
   rejectionReason?: string | null
   salePrice: number
@@ -72,6 +73,7 @@ const statusMeta: Record<string, { label: string; className: string }> = {
   approved: { label: 'Aprovada', className: 'bg-emerald-50 text-emerald-700' },
   rejected: { label: 'Rejeitada', className: 'bg-red-50 text-red-700' },
   converted: { label: 'Convertida em venda', className: 'bg-blue-50 text-blue-700' },
+  cancelled: { label: 'Cancelada', className: 'bg-slate-100 text-slate-700' },
 }
 
 const interestStatusMeta: Record<string, { label: string; className: string }> = {
@@ -235,6 +237,37 @@ function ProposalsContent() {
     }
   }
 
+  async function cancelProposal(proposal: Proposal) {
+    const reason = window.prompt('Por que esta proposta esta sendo cancelada?', 'Proposta registrada para o lote incorreto')
+    if (!reason?.trim()) return
+    try {
+      setReviewingId(proposal.id)
+      setError(null)
+      setFeedback(null)
+      const response = await fetch(`/api/proposals/${proposal.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel', reason: reason.trim() }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || 'Nao foi possivel cancelar a proposta.')
+      setProposals((current) => current.map((item) => item.id === payload.id
+        ? { ...payload, canReview: item.canReview, canCancel: false }
+        : item))
+      setFeedback({
+        type: 'success',
+        message: payload.lotReleased ? 'Proposta cancelada e lote liberado.' : 'Proposta cancelada. A reserva continua vinculada a outra proposta ou venda.',
+        developmentId: proposal.lot.block.development?.id ?? developmentFilter,
+      })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Nao foi possivel cancelar a proposta.'
+      setError(message)
+      setFeedback({ type: 'error', message, developmentId: proposal.lot.block.development?.id ?? developmentFilter })
+    } finally {
+      setReviewingId(null)
+    }
+  }
+
   async function updateInterestStatus(interestId: string, status: 'pending' | 'contacted' | 'dismissed') {
     const currentInterest = interests.find((interest) => interest.id === interestId)
     const feedbackDevelopmentId = currentInterest?.lot.block.development?.id ?? developmentFilter
@@ -350,6 +383,7 @@ function ProposalsContent() {
               <option value=''>Todos os status</option>
               <option value='pending_approval'>Aguardando aprovacao</option>
               <option value='approved'>Aprovadas</option>
+              <option value='cancelled'>Canceladas</option>
               <option value='rejected'>Rejeitadas</option>
               <option value='converted'>Convertidas em venda</option>
             </select>
@@ -516,7 +550,7 @@ function ProposalsContent() {
                     )}
                     {proposal.rejectionReason && (
                       <div className='mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700'>
-                        Motivo: {proposal.rejectionReason}
+                        {proposal.status === 'cancelled' ? 'Motivo do cancelamento:' : 'Motivo:'} {proposal.rejectionReason}
                       </div>
                     )}
                   </div>
@@ -529,6 +563,16 @@ function ProposalsContent() {
                       >
                         Continuar venda
                       </Link>
+                    )}
+                    {proposal.status === 'approved' && proposal.canCancel && (
+                      <button
+                        type='button'
+                        disabled={reviewingId === proposal.id}
+                        onClick={() => void cancelProposal(proposal)}
+                        className='rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60'
+                      >
+                        {reviewingId === proposal.id ? 'Cancelando...' : 'Cancelar proposta'}
+                      </button>
                     )}
                     {proposal.canReview && proposal.status === 'pending_approval' && (
                       <>

@@ -80,6 +80,7 @@ export async function GET() {
       canReview: proposal.lot.block.development?.id
         ? reviewDevelopmentIds.has(proposal.lot.block.development.id)
         : false,
+      canCancel: proposal.createdById === currentUserId || (proposal.lot.block.development?.id ? reviewDevelopmentIds.has(proposal.lot.block.development.id) : false),
     })),
   )
 }
