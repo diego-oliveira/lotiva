@@ -1187,7 +1187,7 @@ export default function ReceivablesDrawer({
                   const hasRemainingBalance = !paid && Math.abs(receivable.balance - receivable.amount) > 0.009
                   const charge = chargesByReceivable.get(receivable.id)
                   const chargeMeta = getChargeMeta(charge)
-                  const canChangeCharge = Boolean(charge && canCancelPayments && !['confirmed', 'received'].includes(charge.status))
+                  const canCancelCharge = Boolean(charge && canCancelPayments && !['confirmed', 'received', 'cancelled', 'refunded'].includes(charge.status) && !paid)
                   const shouldReissueCharge = Boolean(
                     charge &&
                     (
@@ -1195,7 +1195,7 @@ export default function ReceivablesDrawer({
                       startOfDay(charge.dueDate) < startOfDay(new Date())
                     ),
                   )
-                  const chargeActionLabel = shouldReissueCharge ? 'Reemitir boleto' : 'Cancelar boleto'
+                  const canReissueCharge = Boolean(charge && canCancelPayments && !paid && shouldReissueCharge)
 
                   return (
                     <article
@@ -1364,18 +1364,24 @@ export default function ReceivablesDrawer({
                               </button>
                             )}
 
-                            {canChangeCharge && charge && (
+                            {canCancelCharge && charge && (
                               <button
                                 type='button'
                                 disabled={chargeActionId === charge.id}
-                                onClick={() => runChargeAction(
-                                  receivable,
-                                  charge,
-                                  shouldReissueCharge ? 'reissue' : 'cancel',
-                                )}
+                                onClick={() => runChargeAction(receivable, charge, 'cancel')}
                                 className='rounded-xl border border-red-200 bg-surface px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-60'
                               >
-                                {chargeActionId === charge.id ? 'Processando...' : chargeActionLabel}
+                                {chargeActionId === charge.id ? 'Processando...' : 'Cancelar boleto'}
+                              </button>
+                            )}
+                            {canReissueCharge && charge && (
+                              <button
+                                type='button'
+                                disabled={chargeActionId === charge.id}
+                                onClick={() => runChargeAction(receivable, charge, 'reissue')}
+                                className='rounded-xl border border-red-200 bg-surface px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-60'
+                              >
+                                {chargeActionId === charge.id ? 'Processando...' : 'Reemitir boleto'}
                               </button>
                             )}
                           </div>
