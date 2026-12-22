@@ -544,12 +544,14 @@ export default function DevelopmentLotMap({
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Nao foi possivel gerar o link publico.')
 
-      if (navigator.clipboard?.writeText) {
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
         await navigator.clipboard.writeText(data.url)
-      } else {
+        setShareMessage('Link publico copiado.')
+      } catch {
         window.prompt('Copie o link publico da planta:', data.url)
+        setShareMessage('Link publico gerado. Selecione e copie o link na janela de copia manual.')
       }
-      setShareMessage('Link publico copiado.')
     } catch (shareError) {
       setError(shareError instanceof Error ? shareError.message : 'Nao foi possivel copiar o link publico.')
     } finally {
@@ -654,6 +656,16 @@ export default function DevelopmentLotMap({
             {exporting ? 'Gerando...' : 'Baixar imagem'}
           </button>
         </div>
+        {canManageMap && (
+          <button
+            type='button'
+            onClick={() => void copyPublicMapLink()}
+            disabled={sharing}
+            className='w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-semibold text-foreground transition disabled:opacity-50'
+          >
+            {sharing ? 'Copiando...' : 'Copiar link publico'}
+          </button>
+        )}
         <button
           type='button'
           onClick={() => setMobileFocusMode(true)}

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { NumberTextInput } from '@/app/components/NumberTextInput'
+import SaleImportPanel, { type AppliedSaleImport } from './SaleImportPanel'
+import { importFields, type ImportField } from '@/lib/sale-imports/fields'
 
 interface Block {
   id: string
@@ -300,6 +302,10 @@ export default function SalesForm({
   const [lotSearch, setLotSearch] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [paymentTouched, setPaymentTouched] = useState(false)
+  const [pendingImport, setPendingImport] = useState<AppliedSaleImport | null>(null)
+  const [importNotice, setImportNotice] = useState('')
+  const [unconfirmedImportTerms, setUnconfirmedImportTerms] = useState<ImportField[]>([])
+  const [importPriceConflict, setImportPriceConflict] = useState<number | null>(null)
   const [documentSaving, setDocumentSaving] = useState(false)
   const [documentDirty, setDocumentDirty] = useState(false)
   const [primaryDocumentDirty, setPrimaryDocumentDirty] = useState(false)
@@ -406,6 +412,10 @@ export default function SalesForm({
     }
 
     setPaymentTouched(false)
+    setPendingImport(null)
+    setImportNotice('')
+    setUnconfirmedImportTerms([])
+    setImportPriceConflict(null)
     setCurrentStep(!sale && initialData?.userId && initialData?.lotId ? 3 : 1)
     setUserSearch('')
     setLotSearch('')
@@ -674,8 +684,8 @@ export default function SalesForm({
         salePrice,
         reservationId: selectedReservation?.id ?? prev.reservationId,
         downPayment,
-        downPaymentInstallmentCount: 1,
-        downPaymentFirstDueDate: formatDateInput(new Date()),
+        downPaymentInstallmentCount: paymentTouched ? prev.downPaymentInstallmentCount : 1,
+        downPaymentFirstDueDate: paymentTouched ? prev.downPaymentFirstDueDate : formatDateInput(new Date()),
         installmentCount,
         annualAdjustment: commercialSettings?.correctionIndex !== 'none',
         totalValue: downPayment + installmentValue * installmentCount,
@@ -697,7 +707,38 @@ export default function SalesForm({
     commercialSettings?.correctionIndex,
   ])
 
+  const applyImportedData = (data: AppliedSaleImport) => {
+    setUsers((current) => [data.client as User, ...current.filter((user) => user.id !== data.client.id)])
+    setChosenDevelopmentId(data.developmentId)
+    setFormData((current) => ({ ...current, userId: data.client.id, lotId: data.lotId, reservationId: '', proposalId: '' }))
+    setPendingImport(data)
+    setCurrentStep(data.lotId ? 3 : 2)
+    setImportNotice('Dados importados e cadastro salvo. Confira lote, pagamento e documentos antes de confirmar a venda.')
+    const required: ImportField[] = ['salePrice', 'downPayment', 'installmentCount', 'firstDueDate']
+    if (Number(data.values.downPayment) > 0) required.push('downPaymentInstallmentCount', 'downPaymentFirstDueDate')
+    setUnconfirmedImportTerms(required.filter((field) => !data.values[field]))
+  }
+
+  useEffect(() => {
+    if (!pendingImport || !selectedLot || selectedUser?.id !== pendingImport.client.id) return
+    const values = pendingImport.values
+    const allowedPrice = selectedProposal?.salePrice ?? selectedLot.price
+    setImportPriceConflict(values.salePrice && Math.abs(Number(values.salePrice) - allowedPrice) >= 0.01 ? Number(values.salePrice) : null)
+    setPaymentTouched(true)
+    setFormData((current) => {
+      const next = { ...current }
+      if (values.downPayment) next.downPayment = Number(values.downPayment)
+      if (values.installmentCount) next.installmentCount = Number(values.installmentCount)
+      if (values.firstDueDate) next.firstDueDate = values.firstDueDate
+      if (values.downPaymentInstallmentCount) next.downPaymentInstallmentCount = Number(values.downPaymentInstallmentCount)
+      if (values.downPaymentFirstDueDate) next.downPaymentFirstDueDate = values.downPaymentFirstDueDate
+      return next
+    })
+    setPendingImport(null)
+  }, [pendingImport, selectedLot?.id, selectedUser?.id, selectedProposal?.id])
+
   const handleInputChange = (field: keyof SaleFormData, value: any) => {
+    setUnconfirmedImportTerms((current) => current.filter((key) => key !== field))
     if (field === 'userId' || field === 'lotId') setPaymentTouched(false)
     if (field === 'salePrice' || field === 'downPayment' || field === 'downPaymentFirstDueDate' || field === 'installmentCount' || field === 'installmentValue' || field === 'firstDueDate') setPaymentTouched(true)
     setFormData((prev) => {
@@ -730,6 +771,8 @@ export default function SalesForm({
     if (step === 4 && formData.coBuyerId === formData.userId) newErrors.coBuyerId = 'A pessoa adicional deve ser diferente do comprador principal'
     if (step === 2 && !formData.lotId) newErrors.lotId = 'Selecione um lote'
     if (step === 3) {
+      if (importPriceConflict !== null) newErrors.importTerms = 'O valor informado na importação difere do preço autorizado. Confira a divergência.'
+      if (unconfirmedImportTerms.length) newErrors.importTerms = 'Preencha ou confirme as condições que não vieram da importação.'
       if (proposalNeedsApproval) {
         newErrors.proposal = 'A proposta mais recente precisa ser aprovada antes de gerar a venda.'
       }
@@ -785,6 +828,8 @@ export default function SalesForm({
   }
 
   const handleSubmit = async () => {
+    if (importNotice && !validateStep(3)) { setCurrentStep(3); return }
+    if (importNotice && !validateStep(4)) { setCurrentStep(4); return }
     if (!validateStep(currentStep)) return
 
     setLoading(true)
@@ -1090,6 +1135,19 @@ export default function SalesForm({
           </div>
 
           <div className='min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6'>
+            {!sale && !initialData?.proposalId && !initialData?.reservationId && currentStep === 1 && (
+              <SaleImportPanel developmentId={formDevelopmentId} clients={users} lots={lots} onApply={applyImportedData} />
+            )}
+            {importNotice && <p role='status' className='mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800'>{importNotice}</p>}
+            {currentStep === 3 && importPriceConflict !== null && <div role='alert' className='mb-4 space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900'>
+              <p>O valor informado ({formatCurrency(importPriceConflict)}) difere do preço autorizado para esta venda ({formatCurrency(formData.salePrice)}). Para negociar outro valor, use o fluxo de propostas.</p>
+              <button type='button' className='rounded-lg border border-amber-300 px-3 py-2 font-semibold' onClick={() => setImportPriceConflict(null)}>Confirmo o preço autorizado de {formatCurrency(formData.salePrice)}</button>
+            </div>}
+            {currentStep === 3 && unconfirmedImportTerms.length > 0 && <div className='mb-4 space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900'>
+              <p>Não informado na importação: {unconfirmedImportTerms.map((field) => importFields[field]).join(', ')}. Preencha esses campos ou confira as condições exibidas abaixo.</p>
+              <button type='button' className='rounded-lg border border-amber-300 px-3 py-2 font-semibold' onClick={() => setUnconfirmedImportTerms([])}>Conferi e confirmo as condições de pagamento exibidas</button>
+              {errors.importTerms && <p role='alert'>{errors.importTerms}</p>}
+            </div>}
             {currentStep === 1 && (
               <section className='flex flex-col gap-5'>
                 <div className='order-0'>

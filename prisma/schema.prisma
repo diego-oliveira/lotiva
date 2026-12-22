@@ -62,6 +62,7 @@ model Development {
   documentTemplate   DocumentTemplate?            @relation(fields: [documentTemplateId], references: [id], onDelete: SetNull)
   documentValues     DevelopmentDocumentValue[]
   publicLotInterests PublicLotInterest[]
+  saleImportDrafts SaleImportDraft[]
   partnerAgreement PartnerAgreement?
   partnerSettlements PartnerSettlement[]
 
@@ -193,6 +194,28 @@ model User {
   receivableContactLogs ReceivableContactLog[]
   impersonationSessionsStarted ImpersonationSession[] @relation("ImpersonationActor")
   impersonationSessionsReceived ImpersonationSession[] @relation("ImpersonationTarget")
+  saleImportDrafts SaleImportDraft[]
+}
+
+model SaleImportDraft {
+  id            String   @id @default(uuid())
+  developmentId String
+  createdById   String
+  status        String   @default("draft")
+  version       Int      @default(0)
+  analysisAttempts Int   @default(0)
+  sourceText    String   @db.Text
+  attachments   Json
+  extraction    Json?
+  review        Json
+  applied       Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  development Development @relation(fields: [developmentId], references: [id], onDelete: Cascade)
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([createdById, developmentId, updatedAt])
 }
 
 model ImpersonationSession {

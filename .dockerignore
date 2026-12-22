@@ -9,3 +9,4 @@ tsconfig.tsbuildinfo
 public/uploads/*
 !public/uploads/.gitkeep
 storage/partner-proofs/
+storage/documents/
