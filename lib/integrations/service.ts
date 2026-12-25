@@ -26,9 +26,10 @@ export async function createIntegrationDraft(context: IntegrationContext, body: 
   const development = await authorizeDevelopment(context, input.development)
   context.requester = input.requester
   const payloadHash = createHash('sha256').update(canonicalJson(body)).digest('hex')
+  const operation = 'draft.create'
   const requestWhere = { apiKeyId_idempotencyKey: { apiKeyId: context.key.id, idempotencyKey } }
-  function replay(existing: { payloadHash: string; response: Prisma.JsonValue }) {
-    if (existing.payloadHash !== payloadHash) throw new IntegrationError(409, 'IDEMPOTENCY_CONFLICT', 'Esta chave de idempotência já foi usada com outro conteúdo.')
+  function replay(existing: { operation: string; payloadHash: string; response: Prisma.JsonValue }) {
+    if (existing.operation !== operation || existing.payloadHash !== payloadHash) throw new IntegrationError(409, 'IDEMPOTENCY_CONFLICT', 'Esta chave de idempotência já foi usada em outra operação ou com outro conteúdo.')
     return { body: existing.response, replayed: true }
   }
   const existing = await prisma.externalIntegrationRequest.findUnique({ where: requestWhere })
@@ -45,7 +46,7 @@ export async function createIntegrationDraft(context: IntegrationContext, body: 
       const body = { protocolo: id, status: 'pendente_revisao', empreendimentoId: development.id, loteId: lot.id, linkRevisao: reviewUrl(development.id, id), pendencias: pending, alertas: alerts }
       const extraction = { values, evidence: (Object.keys(importFields) as ImportField[]).filter((field) => values[field]).map((field) => ({ field, source: `Integração ${context.key.name}`, excerpt: `${importFields[field]}: ${values[field]}` })), warnings: alerts }
       await tx.saleImportDraft.create({ data: { id, createdById: context.key.createdById, developmentId: development.id, integrationKeyId: context.key.id, status: 'ready', sourceText: draftSource(values), review: values, extraction, attachments: [] } })
-      await tx.externalIntegrationRequest.create({ data: { apiKeyId: context.key.id, idempotencyKey, payloadHash, draftId: id, response: body } })
+      await tx.externalIntegrationRequest.create({ data: { apiKeyId: context.key.id, idempotencyKey, payloadHash, operation, draftId: id, response: body } })
       return { body, replayed: false }
     })
   } catch (error) {

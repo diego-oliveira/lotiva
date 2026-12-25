@@ -1,6 +1,15 @@
 import { emptyImportValues, importFields, importValidation, readImportValues, type ImportField, type ImportValues } from '../sale-imports/fields'
 
-export const integrationScopes = ['lotes:consultar', 'rascunhos:criar', 'rascunhos:consultar'] as const
+export const integrationScopes = [
+  'lotes:consultar',
+  'rascunhos:criar',
+  'rascunhos:consultar',
+  'propostas:criar',
+  'propostas:consultar',
+  'propostas:dados:completar',
+  'vendas:converter',
+  'contratos:baixar',
+] as const
 export type IntegrationScope = typeof integrationScopes[number]
 export type InvalidField = { campo: string; mensagem: string }
 export class IntegrationError extends Error {
@@ -20,6 +29,20 @@ export function reviewUrl(developmentId: string, draftId: string) {
   const url = new URL('/sales', applicationBaseUrl())
   url.searchParams.set('developmentId', developmentId)
   url.searchParams.set('importDraftId', draftId)
+  return url.href
+}
+export function proposalReviewUrl(proposalId: string) {
+  const url = new URL('/proposals', applicationBaseUrl())
+  url.searchParams.set('proposalId', proposalId)
+  return url.href
+}
+export function saleContinueUrl(developmentId: string, lotId: string, userId: string, reservationId: string, proposalId: string) {
+  const url = new URL('/sales', applicationBaseUrl())
+  url.searchParams.set('developmentId', developmentId)
+  url.searchParams.set('lotId', lotId)
+  url.searchParams.set('userId', userId)
+  url.searchParams.set('reservationId', reservationId)
+  url.searchParams.set('proposalId', proposalId)
   return url.href
 }
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

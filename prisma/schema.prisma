@@ -218,7 +218,7 @@ model SaleImportDraft {
   development Development @relation(fields: [developmentId], references: [id], onDelete: Cascade)
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
   integrationKey ExternalIntegrationKey? @relation(fields: [integrationKeyId], references: [id], onDelete: SetNull)
-  integrationRequest ExternalIntegrationRequest?
+  integrationRequests ExternalIntegrationRequest[]
 
   @@index([createdById, developmentId, updatedAt])
 }
@@ -258,12 +258,20 @@ model ExternalIntegrationRequest {
   apiKeyId String
   idempotencyKey String
   payloadHash String
-  draftId String? @unique
+  operation String @default("draft.create")
+  draftId String?
+  proposalId String?
+  saleId String?
   response Json
   createdAt DateTime @default(now())
   apiKey ExternalIntegrationKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
   draft SaleImportDraft? @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  proposal Proposal? @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  sale Sale? @relation(fields: [saleId], references: [id], onDelete: SetNull)
   @@unique([apiKeyId, idempotencyKey])
+  @@index([draftId])
+  @@index([proposalId])
+  @@index([saleId])
 }
 
 model ExternalIntegrationAudit {
@@ -538,6 +546,7 @@ model Proposal {
   lot         Lot          @relation(fields: [lotId], references: [id])
   reservation Reservation? @relation(fields: [reservationId], references: [id])
   sale        Sale?
+  integrationRequests ExternalIntegrationRequest[]
 
   @@index([createdById, status])
   @@index([reviewedById])
@@ -568,6 +577,7 @@ model Sale {
   lot         Lot          @relation(fields: [lotId], references: [id])
   reservation Reservation? @relation(fields: [reservationId], references: [id])
   proposal    Proposal?    @relation(fields: [proposalId], references: [id])
+  integrationRequests ExternalIntegrationRequest[]
   contract    Contract?
   receivables Receivable[]
   billingCycles BillingCycle[]
