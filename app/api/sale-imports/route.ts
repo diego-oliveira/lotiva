@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { parseStandardSaleMessage } from '@/lib/sale-imports/message'
 import { ImportError } from '@/lib/sale-imports/errors'
+import { hasDevelopmentPermission } from '@/lib/permissions'
 import { importAuth, importErrorResponse, requireImportPermission, saveImportFiles, removeImportFiles, MAX_IMPORT_BYTES, limitedImportRequest } from '@/lib/sale-imports/server'
 
 export const runtime = 'nodejs'
@@ -11,7 +12,8 @@ export async function GET(req: Request) {
     const { userId } = await importAuth()
     const developmentId = new URL(req.url).searchParams.get('developmentId') || ''
     await requireImportPermission(userId, developmentId)
-    const drafts = await prisma.saleImportDraft.findMany({ where: { createdById: userId, developmentId }, select: { id: true, status: true, updatedAt: true, review: true }, orderBy: { updatedAt: 'desc' }, take: 20 })
+    const canReviewExternal = await hasDevelopmentPermission(userId, developmentId, 'admin')
+    const drafts = await prisma.saleImportDraft.findMany({ where: { developmentId, OR: [{ createdById: userId }, ...(canReviewExternal ? [{ integrationKeyId: { not: null } }] : [])] }, select: { id: true, status: true, updatedAt: true, review: true }, orderBy: { updatedAt: 'desc' }, take: 20 })
     return NextResponse.json({ drafts: drafts.map(({ review, ...draft }) => ({ ...draft, name: (review as { name?: string }).name || 'Rascunho sem nome' })) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) { return importErrorResponse(error) }
 }

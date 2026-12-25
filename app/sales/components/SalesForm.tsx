@@ -118,6 +118,7 @@ interface SaleFormData {
 interface SalesFormProps {
   sale?: any | null
   initialData?: {
+    importDraftId?: string
     userId?: string
     lotId?: string
     reservationId?: string
@@ -1136,7 +1137,7 @@ export default function SalesForm({
 
           <div className='min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6'>
             {!sale && !initialData?.proposalId && !initialData?.reservationId && currentStep === 1 && (
-              <SaleImportPanel developmentId={formDevelopmentId} clients={users} lots={lots} onApply={applyImportedData} />
+              <SaleImportPanel developmentId={formDevelopmentId} initialDraftId={importNotice ? undefined : initialData?.importDraftId} clients={users} lots={lots} onApply={applyImportedData} />
             )}
             {importNotice && <p role='status' className='mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800'>{importNotice}</p>}
             {currentStep === 3 && importPriceConflict !== null && <div role='alert' className='mb-4 space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900'>

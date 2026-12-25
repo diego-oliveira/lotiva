@@ -51,6 +51,7 @@ services:
       UPLOAD_DIR: /app/uploads
       UPLOAD_PUBLIC_PATH: /uploads
       DOCUMENT_STORAGE_DIR: /app/documents
+      INTEGRATION_ENVIRONMENT: production
       PARTNER_PROOF_DIR: /app/partner-proofs
       PAYMENT_CREDENTIALS_KEY: ${PAYMENT_CREDENTIALS_KEY}
       PAYMENT_DEBUG_LOG_PAYLOADS: ${PAYMENT_DEBUG_LOG_PAYLOADS:-false}

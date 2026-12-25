@@ -1,0 +1,1058 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Lotiva — Integração de rascunhos",
+    "version": "1.0.0",
+    "description": "Ambiente: test. Consulta de lotes e criação de rascunhos para revisão humana. Não cria compradores, propostas, reservas, vendas, cobranças ou contratos. O texto de solicitante é uma declaração do conector, não identidade verificada. Escopos disponíveis: lotes:consultar, rascunhos:criar, rascunhos:consultar. Arquivos não são recebidos nesta versão; documentos podem ser anexados no Lotiva durante a revisão."
+  },
+  "servers": [
+    {
+      "url": "https://teste.seu-dominio.com.br/api/integrations/v1"
+    }
+  ],
+  "paths": {
+    "/empreendimentos": {
+      "get": {
+        "operationId": "listarEmpreendimentos",
+        "summary": "Listar empreendimentos autorizados para esta chave",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scopes": [
+          "lotes:consultar"
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "empreendimentos": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Empreendimento"
+                      }
+                    }
+                  },
+                  "required": [
+                    "empreendimentos"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida, expirada ou revogada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo, ambiente ou empreendimento não autorizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lote ou rascunho não encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lote indisponível, identificação ambígua ou chave de idempotência usada com outro payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Campos inválidos ou obrigatórios ausentes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de 60 requisições por minuto por chave. Consulte Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lotes": {
+      "get": {
+        "operationId": "consultarLote",
+        "summary": "Consultar identificação, área, preço e disponibilidade",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scopes": [
+          "lotes:consultar"
+        ],
+        "parameters": [
+          {
+            "name": "empreendimento",
+            "in": "query",
+            "required": true,
+            "description": "Prefira o UUID retornado por /empreendimentos. Nome exato também é aceito se não for ambíguo.",
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "quadra",
+            "in": "query",
+            "required": true,
+            "description": "Identificador da quadra.",
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "lote",
+            "in": "query",
+            "required": true,
+            "description": "Identificador da lote.",
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida, expirada ou revogada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo, ambiente ou empreendimento não autorizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lote ou rascunho não encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lote indisponível, identificação ambígua ou chave de idempotência usada com outro payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Campos inválidos ou obrigatórios ausentes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de 60 requisições por minuto por chave. Consulte Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/propostas/rascunhos": {
+      "post": {
+        "operationId": "criarRascunho",
+        "summary": "Criar rascunho para revisão sem reservar o lote",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scopes": [
+          "rascunhos:criar"
+        ],
+        "description": "Use um UUID de idempotência por operação. Repetições com o mesmo JSON (a ordem das propriedades não importa) retornam a resposta original, mesmo que o lote tenha mudado depois. Outro payload com a mesma chave retorna 409. Alterações de espaços, tipos e valores contam como payload diferente. Validações são feitas pelo servidor. Campos legais opcionais ausentes aparecem em pendencias para completar na revisão. Preço divergente gera alerta, sem alterar a tabela. A disponibilidade consultada não é garantia nem reserva.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NovoRascunho"
+              },
+              "example": {
+                "empreendimento": "11000000-0000-4000-8000-000000000001",
+                "quadra": "A",
+                "lote": "1",
+                "comprador": {
+                  "nome": "Pessoa de Teste",
+                  "email": "pessoa@example.com",
+                  "cpf": "52998224725"
+                },
+                "endereco": {
+                  "logradouro": "Rua de Teste",
+                  "numero": "10",
+                  "bairro": "Centro",
+                  "cidade": "Camaçari",
+                  "uf": "BA",
+                  "cep": "42800000"
+                },
+                "pagamento": {
+                  "valorVenda": "45000.00",
+                  "entrada": "5000.00",
+                  "quantidadeParcelas": 100,
+                  "primeiroVencimento": "2027-02-01",
+                  "parcelasEntrada": 1,
+                  "vencimentoEntrada": "2027-01-01"
+                },
+                "solicitante": "Corretor de teste"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resposta original de uma operação já concluída. Idempotency-Replayed: true.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rascunho"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Rascunho criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rascunho"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida, expirada ou revogada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo, ambiente ou empreendimento não autorizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lote ou rascunho não encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lote indisponível, identificação ambígua ou chave de idempotência usada com outro payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Campos inválidos ou obrigatórios ausentes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de 60 requisições por minuto por chave. Consulte Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/propostas/rascunhos/{id}": {
+      "get": {
+        "operationId": "consultarRascunho",
+        "summary": "Consultar o estado atual de um rascunho criado por esta mesma chave",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scopes": [
+          "rascunhos:consultar"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rascunho"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida, expirada ou revogada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Escopo, ambiente ou empreendimento não autorizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lote ou rascunho não encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lote indisponível, identificação ambígua ou chave de idempotência usada com outro payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Campos inválidos ou obrigatórios ausentes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de 60 requisições por minuto por chave. Consulte Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Erro na solicitação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Lotiva integration API key",
+        "description": "Chave dedicada criada em /integrations. Nunca use senha, cookie do usuário ou segredo de cron. Chaves são específicas por ambiente, escopo e empreendimento."
+      }
+    },
+    "schemas": {
+      "Empreendimento": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nome": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "nome"
+        ]
+      },
+      "Lote": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "empreendimento": {
+            "$ref": "#/components/schemas/Empreendimento"
+          },
+          "quadra": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "lote": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "disponivel",
+              "reservado",
+              "vendido",
+              "bloqueado"
+            ]
+          },
+          "area": {
+            "type": "number",
+            "description": "Área em m²."
+          },
+          "precoTabela": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d{2}$",
+            "maxLength": 16,
+            "example": "45000.00",
+            "description": "Valor em reais, como string decimal com duas casas; sem separador de milhar."
+          }
+        },
+        "required": [
+          "id",
+          "empreendimento",
+          "quadra",
+          "lote",
+          "status",
+          "area",
+          "precoTabela"
+        ]
+      },
+      "NovoRascunho": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "empreendimento": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "quadra": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "lote": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "comprador": {
+            "$ref": "#/components/schemas/Comprador"
+          },
+          "endereco": {
+            "$ref": "#/components/schemas/Endereco"
+          },
+          "pagamento": {
+            "$ref": "#/components/schemas/Pagamento"
+          },
+          "solicitante": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "empreendimento",
+          "quadra",
+          "lote",
+          "comprador",
+          "endereco",
+          "pagamento"
+        ]
+      },
+      "Comprador": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nome": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "format": "email"
+          },
+          "cpf": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "description": "CPF com ou sem pontuação; dígitos verificadores são validados."
+          },
+          "rg": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "dataNascimento": {
+            "type": "string",
+            "format": "date",
+            "example": "2027-02-01"
+          },
+          "profissao": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "naturalidade": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "estadoCivil": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "description": "Use Solteiro, Casado, Uniao estavel, Separado, Divorciado ou Viuvo."
+          }
+        },
+        "required": [
+          "nome",
+          "email",
+          "cpf"
+        ]
+      },
+      "Endereco": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "logradouro": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "numero": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "complemento": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "bairro": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "cidade": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "uf": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "cep": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "description": "CEP brasileiro de oito dígitos, com ou sem pontuação."
+          }
+        },
+        "required": [
+          "logradouro",
+          "bairro",
+          "cidade",
+          "uf",
+          "cep"
+        ]
+      },
+      "Pagamento": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "valorVenda": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d{2}$",
+            "maxLength": 16,
+            "example": "45000.00",
+            "description": "Valor em reais, como string decimal com duas casas; sem separador de milhar."
+          },
+          "entrada": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d{2}$",
+            "maxLength": 16,
+            "example": "45000.00",
+            "description": "Valor em reais, como string decimal com duas casas; sem separador de milhar."
+          },
+          "quantidadeParcelas": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1200
+          },
+          "primeiroVencimento": {
+            "type": "string",
+            "format": "date",
+            "example": "2027-02-01"
+          },
+          "parcelasEntrada": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1200
+          },
+          "vencimentoEntrada": {
+            "type": "string",
+            "format": "date",
+            "example": "2027-02-01"
+          }
+        },
+        "required": [
+          "valorVenda",
+          "entrada",
+          "quantidadeParcelas",
+          "primeiroVencimento"
+        ],
+        "description": "Entrada zero deve ser explícita como \"0.00\". Para entrada positiva, parcelasEntrada e vencimentoEntrada são obrigatórios. O servidor calcula e valida as condições finais no fluxo humano; valores calculados pelo agente não são aceitos."
+      },
+      "Rascunho": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "protocolo": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente_revisao",
+              "dados_confirmados"
+            ]
+          },
+          "empreendimentoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "loteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linkRevisao": {
+            "type": "string",
+            "format": "uri",
+            "description": "Link privado: exige login do responsável ou de um administrador do empreendimento. Não é um documento público nem confirmação de venda."
+          },
+          "pendencias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "alertas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "protocolo",
+          "status",
+          "empreendimentoId",
+          "linkRevisao",
+          "pendencias"
+        ]
+      },
+      "Erro": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "campo": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "minLength": 1
+                    },
+                    "mensagem": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "campo",
+                    "mensagem"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "fields"
+            ]
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "error",
+          "requestId"
+        ]
+      }
+    }
+  }
+}

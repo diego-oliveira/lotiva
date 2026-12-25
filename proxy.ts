@@ -11,6 +11,7 @@ const publicPathPrefixes = [
   '/uploads',
   '/api/auth',
   '/api/public',
+  '/api/integrations/v1',
   '/api/webhooks/asaas',
   '/api/jobs/payments',
 ]
@@ -37,8 +38,10 @@ export function proxy(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const signInUrl = new URL('/signin', request.url)
-  signInUrl.searchParams.set('callbackUrl', request.nextUrl.href)
+  const publicBaseUrl = process.env.AUTH_URL || process.env.NEXTAUTH_URL || request.url
+  const signInUrl = new URL('/signin', publicBaseUrl)
+  const callbackUrl = new URL(`${pathname}${request.nextUrl.search}`, publicBaseUrl)
+  signInUrl.searchParams.set('callbackUrl', callbackUrl.href)
 
   return NextResponse.redirect(signInUrl)
 }

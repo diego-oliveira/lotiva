@@ -1,0 +1,58 @@
+# Dedicated database and volumes. Never combine this file with docker-compose.prod.yml.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lotiva_muse_test
+      POSTGRES_USER: lotiva_muse_test
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a dedicated test password}
+    volumes:
+      - muse_test_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lotiva_muse_test -d lotiva_muse_test']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DATABASE_URL: postgresql://lotiva_muse_test:${POSTGRES_PASSWORD}@postgres:5432/lotiva_muse_test?schema=public
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://lotiva_muse_test:${POSTGRES_PASSWORD}@postgres:5432/lotiva_muse_test?schema=public
+      NEXTAUTH_URL: ${TEST_PUBLIC_URL:?Set the public HTTPS test URL}
+      AUTH_URL: ${TEST_PUBLIC_URL}
+      NEXTAUTH_SECRET: ${TEST_AUTH_SECRET:?Set a dedicated test auth secret}
+      AUTH_SECRET: ${TEST_AUTH_SECRET}
+      INTEGRATION_ENVIRONMENT: test
+      INTEGRATION_REVIEWER_EMAIL: ${INTEGRATION_REVIEWER_EMAIL:?Set the test reviewer email}
+      AUTENTIQUE_ENVIRONMENT: sandbox
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      UPLOAD_DIR: /app/uploads
+      UPLOAD_PUBLIC_PATH: /uploads
+      DOCUMENT_STORAGE_DIR: /app/documents
+      PARTNER_PROOF_DIR: /app/partner-proofs
+    volumes:
+      - muse_test_uploads:/app/uploads
+      - muse_test_documents:/app/documents
+      - muse_test_proofs:/app/partner-proofs
+    ports:
+      - '127.0.0.1:${TEST_APP_PORT:-3101}:3000'
+volumes:
+  muse_test_database:
+  muse_test_uploads:
+  muse_test_documents:
+  muse_test_proofs:

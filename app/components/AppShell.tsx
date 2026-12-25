@@ -155,6 +155,13 @@ const navSections: NavSection[] = [
     label: 'Administracao',
     items: [
       {
+        href: '/integrations',
+        label: 'Integrações',
+        description: 'Chaves e acesso externo',
+        icon: 'setup',
+        permission: 'admin',
+      },
+      {
         href: '/document-templates',
         label: 'Modelos de contrato',
         description: 'Documentos de venda',

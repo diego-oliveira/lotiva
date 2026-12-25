@@ -120,7 +120,7 @@ function SalesContent() {
   const [editingSale, setEditingSale] = useState<Sale | null>(null)
   const [correctionSale, setCorrectionSale] = useState<Sale | null>(null)
   const [correctionReason, setCorrectionReason] = useState('')
-  const [initialSaleData, setInitialSaleData] = useState<{ userId?: string; lotId?: string; reservationId?: string; proposalId?: string } | null>(null)
+  const [initialSaleData, setInitialSaleData] = useState<{ userId?: string; lotId?: string; reservationId?: string; proposalId?: string; importDraftId?: string } | null>(null)
   const [notice, setNotice] = useState<{ message: string; developmentId?: string } | null>(null)
   const [showContract, setShowContract] = useState(false)
   const [contractSaleId, setContractSaleId] = useState<string>('')
@@ -144,8 +144,12 @@ function SalesContent() {
       })
 
     const params = new URLSearchParams(window.location.search)
+    const importDraftId = params.get('importDraftId')
     const lotId = params.get('lotId')
-    if (lotId) {
+    if (importDraftId) {
+      setEditingSale(null)
+      setInitialSaleData({ importDraftId })
+    } else if (lotId) {
       setEditingSale(null)
       setInitialSaleData({
         lotId,
@@ -157,7 +161,7 @@ function SalesContent() {
   }, [])
 
   useEffect(() => {
-    if (canCreateSales && initialSaleData?.lotId) setShowForm(true)
+    if (canCreateSales && (initialSaleData?.lotId || initialSaleData?.importDraftId)) setShowForm(true)
   }, [canCreateSales, initialSaleData])
 
   useEffect(() => {

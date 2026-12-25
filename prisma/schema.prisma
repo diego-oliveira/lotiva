@@ -63,6 +63,7 @@ model Development {
   documentValues     DevelopmentDocumentValue[]
   publicLotInterests PublicLotInterest[]
   saleImportDrafts SaleImportDraft[]
+  integrationGrants ExternalIntegrationGrant[]
   partnerAgreement PartnerAgreement?
   partnerSettlements PartnerSettlement[]
 
@@ -195,6 +196,7 @@ model User {
   impersonationSessionsStarted ImpersonationSession[] @relation("ImpersonationActor")
   impersonationSessionsReceived ImpersonationSession[] @relation("ImpersonationTarget")
   saleImportDrafts SaleImportDraft[]
+  integrationKeys ExternalIntegrationKey[]
 }
 
 model SaleImportDraft {
@@ -211,11 +213,78 @@ model SaleImportDraft {
   applied       Json?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  integrationKeyId String?
 
   development Development @relation(fields: [developmentId], references: [id], onDelete: Cascade)
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  integrationKey ExternalIntegrationKey? @relation(fields: [integrationKeyId], references: [id], onDelete: SetNull)
+  integrationRequest ExternalIntegrationRequest?
 
   @@index([createdById, developmentId, updatedAt])
+}
+
+model ExternalIntegrationKey {
+  id          String @id @default(uuid())
+  name        String
+  tokenHash   String @unique
+  hint        String
+  environment String
+  scopes      String[]
+  createdById String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  grants ExternalIntegrationGrant[]
+  requests ExternalIntegrationRequest[]
+  audits ExternalIntegrationAudit[]
+  rateBuckets ExternalIntegrationRateBucket[]
+  drafts SaleImportDraft[]
+
+  @@index([createdById, createdAt])
+}
+
+model ExternalIntegrationGrant {
+  apiKeyId String
+  developmentId String
+  apiKey ExternalIntegrationKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  development Development @relation(fields: [developmentId], references: [id], onDelete: Cascade)
+  @@id([apiKeyId, developmentId])
+}
+
+model ExternalIntegrationRequest {
+  id String @id @default(uuid())
+  apiKeyId String
+  idempotencyKey String
+  payloadHash String
+  draftId String? @unique
+  response Json
+  createdAt DateTime @default(now())
+  apiKey ExternalIntegrationKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  draft SaleImportDraft? @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  @@unique([apiKeyId, idempotencyKey])
+}
+
+model ExternalIntegrationAudit {
+  id String @id @default(uuid())
+  apiKeyId String
+  requestId String
+  action String
+  status Int
+  developmentId String?
+  requester String?
+  createdAt DateTime @default(now())
+  apiKey ExternalIntegrationKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  @@index([apiKeyId, createdAt])
+}
+
+model ExternalIntegrationRateBucket {
+  apiKeyId String
+  windowStart DateTime
+  count Int @default(0)
+  apiKey ExternalIntegrationKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  @@id([apiKeyId, windowStart])
 }
 
 model ImpersonationSession {

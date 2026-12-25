@@ -17,7 +17,7 @@ async function jsonResponse(response: Response) {
   if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a importação.')
   return data
 }
-export default function SaleImportPanel({ developmentId, clients, lots, onApply }: { developmentId?: string; clients: Client[]; lots: ImportLot[]; onApply: (data: AppliedSaleImport) => void }) {
+export default function SaleImportPanel({ developmentId, initialDraftId, clients, lots, onApply }: { developmentId?: string; initialDraftId?: string; clients: Client[]; lots: ImportLot[]; onApply: (data: AppliedSaleImport) => void }) {
   const [expanded, setExpanded] = useState(false)
   const [developments, setDevelopments] = useState<Array<{ id: string; name: string }>>([])
   const [chosenDevelopment, setChosenDevelopment] = useState('')
@@ -91,6 +91,11 @@ export default function SaleImportPanel({ developmentId, clients, lots, onApply 
       setExpanded(false); onApply(applied)
     } else loadDraft(data)
   })
+  useEffect(() => {
+    if (!initialDraftId) return
+    setExpanded(true)
+    void openDraft(initialDraftId)
+  }, [initialDraftId])
   const fieldErrors = values ? importValidation(values) : {}
   const matches = values ? matchClients(values, clients) : []
   const matchingLots = values ? lots.filter((lot) => lot.block.development?.id === targetDevelopment && normalizeIdentifier(lot.block.identifier) === normalizeIdentifier(values.block) && normalizeIdentifier(lot.identifier) === normalizeIdentifier(values.lot)) : []

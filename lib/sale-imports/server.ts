@@ -53,8 +53,9 @@ export async function importAuth(id?: string) {
   const userId = auth.session.user.id
   if (!id) return { userId }
   if (!uuid.test(id)) throw new ImportError('Rascunho não encontrado.', 404)
-  const draft = await prisma.saleImportDraft.findFirst({ where: { id, createdById: userId }, include: { development: { select: { id: true, name: true } } } })
+  const draft = await prisma.saleImportDraft.findUnique({ where: { id }, include: { development: { select: { id: true, name: true } } } })
   if (!draft) throw new ImportError('Rascunho não encontrado.', 404)
+  if (draft.createdById !== userId && !(draft.integrationKeyId && await hasDevelopmentPermission(userId, draft.developmentId, 'admin'))) throw new ImportError('Rascunho não encontrado.', 404)
   await requireImportPermission(userId, draft.developmentId)
   return { userId, draft }
 }
