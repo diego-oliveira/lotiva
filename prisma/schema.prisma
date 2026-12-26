@@ -157,6 +157,7 @@ model User {
   profession    String?
   birthplace    String?
   maritalStatus String?
+  phone         String?
   lastDevelopmentId String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -166,6 +167,7 @@ model User {
   sales               Sale[]
   createdSales        Sale[]                    @relation("SaleCreator")
   proposals           Proposal[]                @relation("ProposalBuyer")
+  proposalsAsCoBuyer  Proposal[]                @relation("ProposalCoBuyer")
   saleParticipations  SaleParticipant[]
   relationshipsAsA   UserRelationship[]         @relation("RelationshipPersonA")
   relationshipsAsB   UserRelationship[]         @relation("RelationshipPersonB")
@@ -515,6 +517,8 @@ model Reservation {
 model Proposal {
   id                  String    @id @default(uuid())
   userId              String
+  coBuyerId           String?
+  coBuyerRelationshipType String?
   createdById         String
   reviewedById        String?
   lotId               String
@@ -541,6 +545,7 @@ model Proposal {
   updatedAt           DateTime  @updatedAt
 
   user        User         @relation("ProposalBuyer", fields: [userId], references: [id])
+  coBuyer     User?        @relation("ProposalCoBuyer", fields: [coBuyerId], references: [id], onDelete: SetNull)
   createdBy   User         @relation("ProposalCreator", fields: [createdById], references: [id])
   reviewedBy  User?        @relation("ProposalReviewer", fields: [reviewedById], references: [id])
   lot         Lot          @relation(fields: [lotId], references: [id])
@@ -549,6 +554,7 @@ model Proposal {
   integrationRequests ExternalIntegrationRequest[]
 
   @@index([createdById, status])
+  @@index([coBuyerId])
   @@index([reviewedById])
   @@index([status, createdAt])
 }

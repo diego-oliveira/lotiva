@@ -20,7 +20,10 @@ type Proposal = {
   totalValue: number
   createdAt: string
   reviewedAt?: string | null
-  user: { id: string; name: string; email: string }
+  user: { id: string; name: string; email: string; phone?: string | null }
+  coBuyer?: { id: string; name: string; email: string; phone?: string | null } | null
+  coBuyerRelationshipType?: string | null
+  notes?: string | null
   createdBy: { id: string; name: string; email: string }
   reviewedBy?: { id: string; name: string; email: string } | null
   reservation?: { id: string } | null
@@ -537,6 +540,14 @@ function ProposalsContent() {
                     <p className='mt-1 text-sm text-muted'>
                       Cliente: <span className='font-semibold text-foreground'>{proposal.user.name}</span> · Enviada por {proposal.createdBy.name}
                     </p>
+                    {proposal.user.phone && <p className='mt-1 text-sm text-muted'>WhatsApp: {proposal.user.phone}</p>}
+                    {proposal.coBuyer && (
+                      <p className='mt-1 text-sm text-muted'>
+                        Cônjuge / segundo comprador: <span className='font-semibold text-foreground'>{proposal.coBuyer.name}</span>
+                        {proposal.coBuyer.phone ? ` · WhatsApp: ${proposal.coBuyer.phone}` : ''}
+                      </p>
+                    )}
+                    {proposal.notes && <p className='mt-2 whitespace-pre-line rounded-xl bg-surface-secondary px-3 py-2 text-sm text-muted'><span className='font-semibold text-foreground'>Observações: </span>{proposal.notes}</p>}
                     <div className='mt-4 flex flex-wrap gap-2 text-sm'>
                       <span className='rounded-xl bg-surface-secondary px-3 py-2'>Entrada {formatCurrency(proposal.downPayment)}</span>
                       <span className='rounded-xl bg-surface-secondary px-3 py-2'>Valor {formatCurrency(proposal.balance)}</span>

@@ -32,6 +32,7 @@ interface Client {
   id?: string
   name: string
   email: string
+  phone?: string | null
   cpf?: string | null
   rg?: string | null
   address?: string | null
@@ -73,6 +74,7 @@ const MARITAL_STATUS_OPTIONS = [
 export default function ClientForm({ client, isOpen, onClose, onSave }: ClientFormProps) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
 
   // optional legal fields
   const [cpf, setCpf] = useState('')
@@ -111,6 +113,7 @@ export default function ClientForm({ client, isOpen, onClose, onSave }: ClientFo
     if (client) {
       setName(client.name)
       setEmail(client.email)
+      setPhone(client.phone ?? '')
       setCpf(client.cpf ?? '')
       setRg(client.rg ?? '')
       setAddress(client.address ?? '')
@@ -141,6 +144,7 @@ export default function ClientForm({ client, isOpen, onClose, onSave }: ClientFo
     } else {
       setName('')
       setEmail('')
+      setPhone('')
       setCpf('')
       setRg('')
       setAddress('')
@@ -220,6 +224,7 @@ export default function ClientForm({ client, isOpen, onClose, onSave }: ClientFo
       const body = {
         name: name.trim(),
         email: email.trim(),
+        phone: phone.trim() || null,
         cpf: cpf.trim() || null,
         rg: rg.trim() || null,
         address: address.trim() || null,
@@ -312,6 +317,11 @@ export default function ClientForm({ client, isOpen, onClose, onSave }: ClientFo
               placeholder='Digite o email'
             />
             {errors.email && <p className='mt-2 text-sm text-red-600'>{errors.email}</p>}
+          </div>
+
+          <div className='rounded-2xl border border-border bg-surface-secondary p-5'>
+            <label className='mb-2 block text-sm font-semibold text-foreground'>Telefone / WhatsApp</label>
+            <input type='tel' value={phone} onChange={(e) => setPhone(e.target.value)} className={fieldClass()} placeholder='(71) 99999-9999' />
           </div>
         </div>
 

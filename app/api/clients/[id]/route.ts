@@ -169,6 +169,7 @@ export async function PUT(req: Request, { params }: Params) {
       data: {
         name: data.name,
         email: data.email,
+        phone: data.phone?.trim() || null,
         cpf: data.cpf || null,
         rg: data.rg || null,
         address: data.address || null,

@@ -1,6 +1,6 @@
 // Shared by the review screen and server. Imported data never becomes a sale directly.
 export const importFields = {
-  name: 'Nome completo', email: 'E-mail', cpf: 'CPF', rg: 'RG', birthDate: 'Data de nascimento',
+  name: 'Nome completo', email: 'E-mail', phone: 'Telefone/WhatsApp', cpf: 'CPF', rg: 'RG', birthDate: 'Data de nascimento',
   profession: 'Profissão', birthplace: 'Naturalidade', maritalStatus: 'Estado civil',
   address: 'Endereço', addressNumber: 'Número', addressComplement: 'Complemento',
   neighborhood: 'Bairro', city: 'Cidade', state: 'UF', zipCode: 'CEP',
@@ -11,7 +11,7 @@ export const importFields = {
 } as const
 export type ImportField = keyof typeof importFields
 export type ImportValues = Record<ImportField, string>
-export const buyerFields = ['name', 'email', 'cpf', 'rg', 'birthDate', 'profession', 'birthplace', 'maritalStatus', 'address', 'addressNumber', 'addressComplement', 'neighborhood', 'city', 'state', 'zipCode'] as const
+export const buyerFields = ['name', 'email', 'phone', 'cpf', 'rg', 'birthDate', 'profession', 'birthplace', 'maritalStatus', 'address', 'addressNumber', 'addressComplement', 'neighborhood', 'city', 'state', 'zipCode'] as const
 export const dateFields: ImportField[] = ['birthDate', 'firstDueDate', 'downPaymentFirstDueDate']
 export const moneyFields: ImportField[] = ['salePrice', 'downPayment']
 export const countFields: ImportField[] = ['installmentCount', 'downPaymentInstallmentCount']
@@ -55,6 +55,9 @@ export function importValidation(values: ImportValues) {
   const errors: Partial<Record<ImportField, string>> = {}
   if (values.cpf && !isValidCpf(values.cpf)) errors.cpf = 'Confira o CPF: dígitos verificadores inválidos.'
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) errors.email = 'Confira o e-mail.'
+  if (values.phone && !/^\+?[\d\s().-]{8,24}$/.test(values.phone)) errors.phone = 'Confira o telefone/WhatsApp.'
+  const phoneDigits = values.phone.match(/\d/g)?.length ?? 0
+  if (values.phone && (phoneDigits < 10 || phoneDigits > 15)) errors.phone = 'Telefone deve ter entre 10 e 15 dígitos.'
   if (values.zipCode && !/^\d{8}$/.test(values.zipCode)) errors.zipCode = 'CEP deve ter 8 dígitos.'
   if (values.state && !/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(values.state)) errors.state = 'Informe uma UF válida.'
   for (const key of dateFields) if (values[key] && !isDateOnly(values[key])) errors[key] = 'Informe uma data válida.'

@@ -33,14 +33,15 @@ async function existingRequest(context: IntegrationContext, key: string, operati
 function parseDate(value: string) {
   return value ? new Date(`${value}T12:00:00.000Z`) : null
 }
-function missingLegalData(user: { cpf: string | null; rg: string | null; address: string | null; birthDate: Date | null; profession: string | null; birthplace: string | null; maritalStatus: string | null }) {
-  return legalFields.filter((field) => !user[field]).map((field) => legalFieldPaths[field])
+function missingLegalData(user: { cpf: string | null; rg: string | null; address: string | null; birthDate: Date | null; profession: string | null; birthplace: string | null; maritalStatus: string | null }, prefix = '') {
+  return legalFields.filter((field) => !user[field]).map((field) => `${prefix}${legalFieldPaths[field]}`)
 }
 function userDataFromValues(values: ImportValues) {
   return {
     name: values.name,
     email: values.email.toLowerCase(),
-    cpf: values.cpf.replace(/\D/g, ''),
+    cpf: values.cpf ? values.cpf.replace(/\D/g, '') : null,
+    phone: values.phone || null,
     rg: values.rg || null,
     birthDate: parseDate(values.birthDate),
     profession: values.profession || null,
@@ -64,8 +65,10 @@ function valuesDiffer(left: unknown, right: unknown, field: string) {
 }
 async function resolveBuyer(tx: Prisma.TransactionClient, developmentId: string, values: ImportValues) {
   const candidate = userDataFromValues(values)
+  const identityFilters: Prisma.UserWhereInput[] = [{ email: { equals: candidate.email, mode: 'insensitive' } }]
+  if (candidate.cpf) identityFilters.push({ cpf: candidate.cpf })
   const matches = await tx.user.findMany({
-    where: { OR: [{ cpf: candidate.cpf }, { email: { equals: candidate.email, mode: 'insensitive' } }] },
+    where: { OR: identityFilters },
     take: 2,
   })
   if (matches.length > 1) throw new IntegrationError(409, 'BUYER_IDENTITY_CONFLICT', 'O CPF e o e-mail apontam para cadastros diferentes. Confira o comprador no Lotiva.')
@@ -74,7 +77,7 @@ async function resolveBuyer(tx: Prisma.TransactionClient, developmentId: string,
   if (user) {
     const userFieldPaths: Record<keyof typeof candidate, string> = {
       name: 'comprador.nome', email: 'comprador.email', cpf: 'comprador.cpf', rg: 'comprador.rg', birthDate: 'comprador.dataNascimento',
-      profession: 'comprador.profissao', birthplace: 'comprador.naturalidade', maritalStatus: 'comprador.estadoCivil', address: 'endereco.logradouro',
+      phone: 'comprador.telefone', profession: 'comprador.profissao', birthplace: 'comprador.naturalidade', maritalStatus: 'comprador.estadoCivil', address: 'endereco.logradouro',
       addressNumber: 'endereco.numero', addressComplement: 'endereco.complemento', neighborhood: 'endereco.bairro', city: 'endereco.cidade', state: 'endereco.uf', zipCode: 'endereco.cep',
     }
     for (const field of Object.keys(candidate) as (keyof typeof candidate)[]) {
@@ -110,7 +113,7 @@ async function proposalLot(tx: Prisma.TransactionClient, developmentId: string, 
   return matches[0]
 }
 export async function createIntegrationProposal(context: IntegrationContext, body: unknown, idempotencyKey: string) {
-  const input = parseDraftInput(body)
+  const input = parseDraftInput(body, { allowProposalFields: true })
   const development = await authorizeDevelopment(context, input.development)
   context.requester = input.requester
   const hash = contentHash(body)
@@ -121,7 +124,25 @@ export async function createIntegrationProposal(context: IntegrationContext, bod
     const result = await prisma.$transaction(async (tx) => {
       const lot = await proposalLot(tx, development.id, input.values.block, input.values.lot)
       if (lot.sale || lot.status === 'sold') throw new IntegrationError(409, 'LOT_UNAVAILABLE', 'O lote já foi vendido.')
-      const { user, profileConflicts } = await resolveBuyer(tx, development.id, input.values)
+      let mainValues = input.values
+      if (input.coBuyer?.relationshipType === 'spouse') mainValues = { ...mainValues, maritalStatus: 'Casado' }
+      if (input.coBuyer?.relationshipType === 'partner') mainValues = { ...mainValues, maritalStatus: 'Uniao estavel' }
+      let { user, profileConflicts } = await resolveBuyer(tx, development.id, mainValues)
+      let coBuyer: Awaited<ReturnType<typeof resolveBuyer>>['user'] | null = null
+      if (input.coBuyer) {
+        let coBuyerValues = input.coBuyer.values
+        if (input.coBuyer.relationshipType === 'spouse') coBuyerValues = { ...coBuyerValues, maritalStatus: 'Casado' }
+        if (input.coBuyer.relationshipType === 'partner') coBuyerValues = { ...coBuyerValues, maritalStatus: 'Uniao estavel' }
+        const resolved = await resolveBuyer(tx, development.id, coBuyerValues)
+        coBuyer = resolved.user
+        if (coBuyer.id === user.id) throw new IntegrationError(409, 'CO_BUYER_EQUALS_BUYER', 'O cônjuge precisa ser uma pessoa diferente do comprador principal.')
+        if (input.coBuyer.relationshipType === 'spouse' || input.coBuyer.relationshipType === 'partner') {
+          const maritalStatus = input.coBuyer.relationshipType === 'spouse' ? 'Casado' : 'Uniao estavel'
+          user = await tx.user.update({ where: { id: user.id }, data: { maritalStatus } })
+          coBuyer = await tx.user.update({ where: { id: coBuyer.id }, data: { maritalStatus } })
+        }
+        profileConflicts = [...profileConflicts, ...resolved.profileConflicts.map((path) => `conjuge.${path.replace('comprador.', '')}`)]
+      }
       const salePrice = Number(input.values.salePrice)
       const downPayment = Number(input.values.downPayment)
       const downPaymentInstallmentCount = input.values.downPaymentInstallmentCount ? Number(input.values.downPaymentInstallmentCount) : 1
@@ -159,16 +180,18 @@ export async function createIntegrationProposal(context: IntegrationContext, bod
       if (activeReservation && existingReservation.createdById !== context.key.createdById && !(await hasDevelopmentPermission(context.key.createdById, development.id, 'admin'))) throw new IntegrationError(403, 'RESERVATION_FORBIDDEN', 'Somente o responsável pela reserva ou um administrador pode alterá-la.')
       const reservationDays = lot.block.development?.settings?.reservationValidityDays ?? 7
       const expiresAt = new Date(Date.now() + reservationDays * 86_400_000)
-      const reservationText = `Proposta de ${totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
+      const reservationText = input.notes || `Proposta de ${totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
       const reservation = existingReservation
         ? await tx.reservation.update({ where: { id: existingReservation.id }, data: { userId: user.id, proposal: reservationText, status: 'active', expiresAt, cancelledAt: null, createdById: activeReservation ? existingReservation.createdById : context.key.createdById } })
         : await tx.reservation.create({ data: { userId: user.id, createdById: context.key.createdById, lotId: lot.id, proposal: reservationText, status: 'active', expiresAt } })
       await tx.lot.update({ where: { id: lot.id }, data: { status: 'reserved' } })
       const proposal = await tx.proposal.create({
         data: {
-          lotId: lot.id, userId: user.id, createdById: context.key.createdById, reservationId: reservation.id,
+          lotId: lot.id, userId: user.id, coBuyerId: coBuyer?.id ?? null,
+          coBuyerRelationshipType: coBuyer ? input.coBuyer?.relationshipType ?? null : null,
+          createdById: context.key.createdById, reservationId: reservation.id,
           status: evaluation.status, exceptionReasons: evaluation.reasons.join('\n') || null,
-          salePrice, downPayment, downPaymentInstallmentCount, downPaymentFirstDueDate,
+          salePrice, downPayment, notes: input.notes, downPaymentInstallmentCount, downPaymentFirstDueDate,
           installmentCount, installmentValue, balance, totalValue, interestRate, interestCalculation,
           correctionIndex, correctionFrequency, firstDueDate,
         },
@@ -180,13 +203,14 @@ export async function createIntegrationProposal(context: IntegrationContext, bod
         description: evaluation.status === 'approved'
           ? `Proposta de ${totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} para ${user.name} dentro das regras comerciais.`
           : `Proposta de ${totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} para ${user.name} enviada para aprovação.`,
+        notes: input.notes,
       })
       if (evaluation.status === 'pending_approval') {
         const administrators = await tx.developmentUser.findMany({ where: { developmentId: development.id, roles: { some: { role: { name: { in: ['owner', 'administrador', 'admin'], mode: 'insensitive' } } } } }, select: { userId: true } })
         const recipients = administrators.filter((administrator) => administrator.userId !== context.key.createdById)
         if (recipients.length) await tx.notification.createMany({ data: recipients.map((administrator) => ({ userId: administrator.userId, type: 'proposal_pending_approval', title: 'Proposta aguardando aprovação', message: `Uma proposta recebida pelo Muse para ${user.name} aguarda aprovação.`, href: `/proposals?proposalId=${proposal.id}` })) })
       }
-      const legalMissing = [...new Set([...missingLegalData(user), ...profileConflicts])]
+      const legalMissing = [...new Set([...missingLegalData(user), ...(coBuyer ? missingLegalData(coBuyer, 'conjuge.') : []), ...profileConflicts])]
       const response = {
         protocolo: proposal.id,
         status: proposal.status === 'approved' ? 'aprovada' : 'pendente_aprovacao',
@@ -199,6 +223,8 @@ export async function createIntegrationProposal(context: IntegrationContext, bod
         reservaId: reservation.id,
         pendenciasAprovacao: evaluation.reasons,
         dadosContratuaisPendentes: legalMissing,
+        observacoes: input.notes,
+        ...(coBuyer ? { conjugeId: coBuyer.id, vinculo: input.coBuyer?.relationshipType } : {}),
         linkRevisao: proposalReviewUrl(proposal.id),
         ...(proposal.status === 'approved' ? { linkContinuarVenda: saleContinueUrl(development.id, lot.id, user.id, reservation.id, proposal.id) } : {}),
       }
@@ -221,43 +247,72 @@ export function parseBuyerDataUpdate(body: unknown) {
   const invalid: { campo: string; mensagem: string }[] = []
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new IntegrationError(422, 'VALIDATION_ERROR', 'Envie um objeto com os dados do comprador.')
   const root = body as Record<string, unknown>
-  for (const key of Object.keys(root)) if (!['comprador', 'endereco', 'solicitante'].includes(key)) invalid.push({ campo: key, mensagem: 'Campo não suportado.' })
+  for (const key of Object.keys(root)) if (!['comprador', 'endereco', 'conjuge', 'observacoes', 'solicitante'].includes(key)) invalid.push({ campo: key, mensagem: 'Campo não suportado.' })
   const buyer = root.comprador && typeof root.comprador === 'object' && !Array.isArray(root.comprador) ? root.comprador as Record<string, unknown> : {}
   const address = root.endereco && typeof root.endereco === 'object' && !Array.isArray(root.endereco) ? root.endereco as Record<string, unknown> : {}
-  for (const key of Object.keys(buyer)) if (!['nome', 'email', 'cpf', 'rg', 'dataNascimento', 'profissao', 'naturalidade', 'estadoCivil'].includes(key)) invalid.push({ campo: `comprador.${key}`, mensagem: 'Campo não suportado.' })
+  for (const key of Object.keys(buyer)) if (!['nome', 'email', 'telefone', 'cpf', 'rg', 'dataNascimento', 'profissao', 'naturalidade', 'estadoCivil'].includes(key)) invalid.push({ campo: `comprador.${key}`, mensagem: 'Campo não suportado.' })
   for (const key of Object.keys(address)) if (!['logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'cep'].includes(key)) invalid.push({ campo: `endereco.${key}`, mensagem: 'Campo não suportado.' })
-  const buyerMap = { nome: 'name', email: 'email', cpf: 'cpf', rg: 'rg', profissao: 'profession', naturalidade: 'birthplace', estadoCivil: 'maritalStatus' } as const
+  const buyerMap = { nome: 'name', email: 'email', telefone: 'phone', cpf: 'cpf', rg: 'rg', profissao: 'profession', naturalidade: 'birthplace', estadoCivil: 'maritalStatus' } as const
   const addressMap = { logradouro: 'address', numero: 'addressNumber', complemento: 'addressComplement', bairro: 'neighborhood', cidade: 'city', uf: 'state', cep: 'zipCode' } as const
-  const update: Record<string, string | Date> = {}
-  const changedFields: string[] = []
-  function copy(source: Record<string, unknown>, key: string, field: string, path: string, max = 500) {
+  function parseFields(source: Record<string, unknown>, prefix: string, map: Record<string, string>) {
+    const update: Record<string, string | Date> = {}
+    const changedFields: string[] = []
+    function copy(key: string, field: string, max = 500) {
     if (!(key in source)) return
     const value = source[key]
+    const path = `${prefix}.${key}`
     if (typeof value !== 'string' || !value.trim() || value.length > max || /[\r\n\x00-\x1f]/.test(value)) { invalid.push({ campo: path, mensagem: `Informe texto válido de até ${max} caracteres.` }); return }
     update[field] = value.trim()
     changedFields.push(path)
+    }
+    for (const [key, field] of Object.entries(map)) copy(key, field, key === 'rg' ? 80 : key === 'complemento' ? 120 : 250)
+    if ('dataNascimento' in source) {
+      const value = source.dataNascimento
+      if (typeof value !== 'string' || !isDateOnly(value) || value > new Date().toISOString().slice(0, 10)) invalid.push({ campo: `${prefix}.dataNascimento`, mensagem: 'Informe uma data de nascimento válida.' })
+      else update.birthDate = parseDate(value)!
+      changedFields.push(`${prefix}.dataNascimento`)
+    }
+    if (update.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(update.email))) invalid.push({ campo: `${prefix}.email`, mensagem: 'Confira o e-mail.' })
+    if (update.cpf && !isValidCpf(String(update.cpf))) invalid.push({ campo: `${prefix}.cpf`, mensagem: 'Confira os dígitos verificadores do CPF.' })
+    if (update.cpf) update.cpf = String(update.cpf).replace(/\D/g, '')
+    if (update.phone) {
+      const digits = String(update.phone).replace(/\D/g, '')
+      if (digits.length < 10 || digits.length > 15) invalid.push({ campo: `${prefix}.telefone`, mensagem: 'Telefone deve ter entre 10 e 15 dígitos.' })
+    }
+    if (update.state) update.state = String(update.state).toUpperCase()
+    if (update.state && !/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(String(update.state))) invalid.push({ campo: `${prefix}.uf`, mensagem: 'Informe uma UF válida.' })
+    if (update.zipCode) {
+      update.zipCode = String(update.zipCode).replace(/\D/g, '')
+      if (!/^\d{8}$/.test(String(update.zipCode))) invalid.push({ campo: `${prefix}.cep`, mensagem: 'CEP deve ter oito dígitos.' })
+    }
+    return { update: update as Prisma.UserUpdateInput, changedFields }
   }
-  for (const [key, field] of Object.entries(buyerMap)) copy(buyer, key, field, `comprador.${key}`, key === 'rg' ? 80 : 250)
-  for (const [key, field] of Object.entries(addressMap)) copy(address, key, field, `endereco.${key}`, key === 'complemento' ? 120 : 250)
+  const primary = parseFields(buyer, 'comprador', buyerMap)
+  const primaryAddress = parseFields(address, 'endereco', addressMap)
+  const update = { ...primary.update, ...primaryAddress.update } as Prisma.UserUpdateInput
+  const changedFields = [...primary.changedFields, ...primaryAddress.changedFields]
+  let coBuyerUpdate: Prisma.UserUpdateInput | null = null
+  const coBuyerSource = root.conjuge && typeof root.conjuge === 'object' && !Array.isArray(root.conjuge) ? root.conjuge as Record<string, unknown> : null
+  if (root.conjuge !== undefined && !coBuyerSource) invalid.push({ campo: 'conjuge', mensagem: 'Envie os dados do cônjuge como objeto.' })
+  if (coBuyerSource) {
+    for (const key of Object.keys(coBuyerSource)) if (!['nome', 'email', 'telefone', 'cpf', 'rg', 'dataNascimento', 'profissao', 'naturalidade', 'estadoCivil', 'endereco'].includes(key)) invalid.push({ campo: `conjuge.${key}`, mensagem: 'Campo não suportado.' })
+    const coBuyerMap = { nome: 'name', email: 'email', telefone: 'phone', cpf: 'cpf', rg: 'rg', profissao: 'profession', naturalidade: 'birthplace', estadoCivil: 'maritalStatus' }
+    const coBuyerFields = parseFields(coBuyerSource, 'conjuge', coBuyerMap)
+    const coBuyerAddressSource = coBuyerSource.endereco && typeof coBuyerSource.endereco === 'object' && !Array.isArray(coBuyerSource.endereco) ? coBuyerSource.endereco as Record<string, unknown> : {}
+    for (const key of Object.keys(coBuyerAddressSource)) if (!['logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'cep'].includes(key)) invalid.push({ campo: `conjuge.endereco.${key}`, mensagem: 'Campo não suportado.' })
+    const coBuyerAddress = parseFields(coBuyerAddressSource, 'conjuge.endereco', addressMap)
+    coBuyerUpdate = { ...coBuyerFields.update, ...coBuyerAddress.update }
+    changedFields.push(...coBuyerFields.changedFields, ...coBuyerAddress.changedFields)
+  }
+  let notes: string | null | undefined
+  if (root.observacoes !== undefined) {
+    if (typeof root.observacoes !== 'string' || root.observacoes.length > 2000 || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(root.observacoes)) invalid.push({ campo: 'observacoes', mensagem: 'Use texto de até 2000 caracteres.' })
+    else { notes = root.observacoes.trim() || null; changedFields.push('observacoes') }
+  }
   if (!changedFields.length && !invalid.length) invalid.push({ campo: 'body', mensagem: 'Informe pelo menos um dado para completar.' })
-  if (update.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(update.email))) invalid.push({ campo: 'comprador.email', mensagem: 'Confira o e-mail.' })
-  if (update.cpf && !isValidCpf(String(update.cpf))) invalid.push({ campo: 'comprador.cpf', mensagem: 'Confira os dígitos verificadores do CPF.' })
-  if (update.cpf) update.cpf = String(update.cpf).replace(/\D/g, '')
-  if ('dataNascimento' in buyer) {
-    const value = buyer.dataNascimento
-    if (typeof value !== 'string' || !isDateOnly(value) || value > new Date().toISOString().slice(0, 10)) invalid.push({ campo: 'comprador.dataNascimento', mensagem: 'Informe uma data de nascimento válida.' })
-    else update.birthDate = parseDate(value)!
-    changedFields.push('comprador.dataNascimento')
-  }
-  if (update.state) update.state = String(update.state).toUpperCase()
-  if (update.state && !/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(String(update.state))) invalid.push({ campo: 'endereco.uf', mensagem: 'Informe uma UF válida.' })
-  if (update.zipCode) {
-    update.zipCode = String(update.zipCode).replace(/\D/g, '')
-    if (!/^\d{8}$/.test(String(update.zipCode))) invalid.push({ campo: 'endereco.cep', mensagem: 'CEP deve ter oito dígitos.' })
-  }
   if (root.solicitante !== undefined && (typeof root.solicitante !== 'string' || root.solicitante.length > 160 || /[\r\n\x00-\x1f]/.test(String(root.solicitante)))) invalid.push({ campo: 'solicitante', mensagem: 'Informe texto em uma linha de até 160 caracteres.' })
   if (invalid.length) throw new IntegrationError(422, 'VALIDATION_ERROR', 'Confira os campos informados.', invalid)
-  return { update: update as Prisma.UserUpdateInput, changedFields, requester: typeof root.solicitante === 'string' ? root.solicitante.trim() || null : null }
+  return { update, coBuyerUpdate, notes, changedFields, requester: typeof root.solicitante === 'string' ? root.solicitante.trim() || null : null }
 }
 
 export async function completeIntegrationProposalBuyer(context: IntegrationContext, proposalId: string, body: unknown, idempotencyKey: string) {
@@ -267,17 +322,29 @@ export async function completeIntegrationProposalBuyer(context: IntegrationConte
   const operation = 'proposal.buyer.update'
   const replay = await existingRequest(context, idempotencyKey, operation, hash)
   if (replay) return replay
-  const access = await prisma.proposal.findFirst({ where: { id: proposalId, integrationRequests: { some: { apiKeyId: context.key.id, proposalId } } }, include: { user: true, lot: { include: { block: { select: { developmentId: true } } } }, sale: { select: { id: true } } } })
+  const access = await prisma.proposal.findFirst({ where: { id: proposalId, integrationRequests: { some: { apiKeyId: context.key.id, proposalId } } }, include: { user: true, coBuyer: true, lot: { include: { block: { select: { developmentId: true } } } }, sale: { select: { id: true } } } })
   if (!access) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Proposta não encontrada para esta chave.')
   if (!access.lot.block.developmentId) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Empreendimento da proposta não encontrado.')
   await authorizeDevelopment(context, access.lot.block.developmentId)
   if (access.sale || access.status === 'converted') throw new IntegrationError(409, 'PROPOSAL_CONVERTED', 'A proposta já virou venda. Corrija o cadastro pelo Lotiva.')
+  if (parsed.coBuyerUpdate && !access.coBuyer) throw new IntegrationError(409, 'CO_BUYER_NOT_LINKED', 'Esta proposta não tem segundo comprador cadastrado. Informe o cônjuge ao criar a proposta.')
   try {
     return await prisma.$transaction(async (tx) => {
       const current = await tx.externalIntegrationRequest.findUnique({ where: idempotencyWhere(context, idempotencyKey) })
       if (current) return replayRequest(current, operation, hash)
       const user = await tx.user.update({ where: { id: access.userId }, data: parsed.update })
-      const response = { protocolo: proposalId, status: access.status === 'approved' ? 'aprovada' : 'pendente_aprovacao', dadosContratuaisPendentes: missingLegalData(user), camposAtualizados: parsed.changedFields, podeConverter: access.status === 'approved' && missingLegalData(user).length === 0 }
+      const proposal = await tx.proposal.findUnique({ where: { id: proposalId }, include: { coBuyer: true, reservation: true } })
+      if (!proposal) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Proposta não encontrada para esta chave.')
+      const coBuyer = parsed.coBuyerUpdate && proposal.coBuyer
+        ? await tx.user.update({ where: { id: proposal.coBuyer.id }, data: parsed.coBuyerUpdate })
+        : proposal.coBuyer
+      if (parsed.notes !== undefined) {
+        await tx.proposal.update({ where: { id: proposalId }, data: { notes: parsed.notes } })
+        const reservationDescription = parsed.notes || `Proposta de ${Number(proposal.totalValue).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
+        if (proposal.reservationId) await tx.reservation.update({ where: { id: proposal.reservationId }, data: { proposal: reservationDescription } })
+      }
+      const missing = [...missingLegalData(user), ...(coBuyer ? missingLegalData(coBuyer, 'conjuge.') : [])]
+      const response = { protocolo: proposalId, status: access.status === 'approved' ? 'aprovada' : 'pendente_aprovacao', dadosContratuaisPendentes: missing, camposAtualizados: parsed.changedFields, podeConverter: access.status === 'approved' && missing.length === 0 }
       await tx.externalIntegrationRequest.create({ data: { apiKeyId: context.key.id, idempotencyKey, payloadHash: hash, operation, proposalId, response } })
       return response
     }).then((body) => ({ body, replayed: false }))
@@ -290,12 +357,12 @@ export async function completeIntegrationProposalBuyer(context: IntegrationConte
 export async function getIntegrationProposal(context: IntegrationContext, proposalId: string) {
   const proposal = await prisma.proposal.findFirst({
     where: { id: proposalId, integrationRequests: { some: { apiKeyId: context.key.id, proposalId } } },
-    include: { user: true, sale: { select: { id: true } }, lot: { include: { block: true, sale: { select: { id: true } } } }, reservation: { select: { id: true } } },
+    include: { user: true, coBuyer: true, sale: { select: { id: true } }, lot: { include: { block: true, sale: { select: { id: true } } } }, reservation: { select: { id: true } } },
   })
   if (!proposal) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Proposta não encontrada para esta chave.')
   if (!proposal.lot.block.developmentId) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Empreendimento da proposta não encontrado.')
   const development = await authorizeDevelopment(context, proposal.lot.block.developmentId)
-  const missing = missingLegalData(proposal.user)
+  const missing = [...missingLegalData(proposal.user), ...(proposal.coBuyer ? missingLegalData(proposal.coBuyer, 'conjuge.') : [])]
   const status = proposal.sale || proposal.status === 'converted' ? 'convertida_em_venda' : proposal.status === 'approved' ? 'aprovada' : proposal.status === 'pending_approval' ? 'pendente_aprovacao' : proposal.status
   return {
     protocolo: proposal.id, status, empreendimentoId: development.id, loteId: proposal.lotId,
@@ -303,6 +370,8 @@ export async function getIntegrationProposal(context: IntegrationContext, propos
     valorVenda: proposal.salePrice.toFixed(2), valorTotal: proposal.totalValue.toFixed(2),
     pendenciasAprovacao: proposal.exceptionReasons ? proposal.exceptionReasons.split('\n').filter(Boolean) : [],
     dadosContratuaisPendentes: missing, podeConverter: status === 'aprovada' && missing.length === 0,
+    observacoes: proposal.notes,
+    ...(proposal.coBuyer ? { conjugeId: proposal.coBuyer.id, vinculo: proposal.coBuyerRelationshipType } : {}),
     linkRevisao: proposalReviewUrl(proposal.id),
     ...(status === 'aprovada' && proposal.reservationId ? { linkContinuarVenda: saleContinueUrl(development.id, proposal.lotId, proposal.userId, proposal.reservationId, proposal.id) } : {}),
     ...(proposal.sale ? { vendaId: proposal.sale.id, linkContrato: `${applicationBaseUrl()}/api/integrations/v1/vendas/${proposal.sale.id}/contrato.pdf` } : {}),
@@ -336,14 +405,14 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
   if (replay) return replay
   const proposal = await prisma.proposal.findFirst({
     where: { id: proposalId, integrationRequests: { some: { apiKeyId: context.key.id, proposalId } } },
-    include: { user: true, lot: { include: { block: { include: { development: true } }, sale: { select: { id: true } } } }, reservation: true, sale: { select: { id: true } } },
+    include: { user: true, coBuyer: true, lot: { include: { block: { include: { development: true } }, sale: { select: { id: true } } } }, reservation: true, sale: { select: { id: true } } },
   })
   if (!proposal) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Proposta não encontrada para esta chave.')
   const developmentId = proposal.lot.block.developmentId
   if (!developmentId) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Empreendimento da proposta não encontrado.')
   const development = await authorizeDevelopment(context, developmentId)
   if (proposal.status !== 'approved') throw new IntegrationError(409, 'PROPOSAL_NOT_APPROVED', 'Somente uma proposta aprovada pode ser convertida em venda.')
-  const missing = missingLegalData(proposal.user)
+  const missing = [...missingLegalData(proposal.user), ...(proposal.coBuyer ? missingLegalData(proposal.coBuyer, 'conjuge.') : [])]
   if (missing.length) throw new IntegrationError(422, 'BUYER_DATA_INCOMPLETE', 'Complete os dados contratuais do comprador antes da conversão.', missing.map((campo) => ({ campo, mensagem: 'Campo obrigatório para gerar o contrato.' })))
   try {
     const created = await prisma.$transaction(async (tx) => {
@@ -353,6 +422,7 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
         where: { id: proposalId },
         include: {
           user: true,
+          coBuyer: true,
           lot: {
             include: {
               sale: true,
@@ -373,7 +443,8 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
         },
       })
       if (!fresh || fresh.status !== 'approved' || fresh.sale || fresh.lot.sale || fresh.lot.status === 'sold') throw new IntegrationError(409, 'PROPOSAL_NOT_CONVERTIBLE', 'A proposta ou o lote mudou e não pode ser convertido.')
-      if (missingLegalData(fresh.user).length) throw new IntegrationError(422, 'BUYER_DATA_INCOMPLETE', 'Complete os dados contratuais do comprador antes da conversão.')
+      const freshMissing = [...missingLegalData(fresh.user), ...(fresh.coBuyer ? missingLegalData(fresh.coBuyer, 'conjuge.') : [])]
+      if (freshMissing.length) throw new IntegrationError(422, 'BUYER_DATA_INCOMPLETE', 'Complete os dados contratuais dos compradores antes da conversão.', freshMissing.map((campo) => ({ campo, mensagem: 'Campo obrigatório para gerar o contrato.' })))
       const reservation = fresh.reservation
       if (!reservation || reservation.userId !== fresh.userId || reservation.cancelledAt || reservation.status === 'cancelled') throw new IntegrationError(409, 'RESERVATION_NOT_FOUND', 'A reserva desta proposta não está ativa.')
       const settings = fresh.lot.block.development?.settings
@@ -388,7 +459,13 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
         installmentCount: fresh.installmentCount, installmentValue: fresh.installmentValue,
         downPayment: fresh.downPayment, downPaymentInstallmentCount: fresh.downPaymentInstallmentCount,
         downPaymentFirstDueDate, firstDueDate, annualAdjustment: fresh.correctionIndex !== 'none', totalValue: fresh.totalValue,
+        participants: fresh.coBuyerId ? { create: { userId: fresh.coBuyerId, role: 'buyer', relationshipType: fresh.coBuyerRelationshipType || 'independent' } } : undefined,
       } })
+      if (fresh.coBuyerId && fresh.coBuyerRelationshipType && fresh.coBuyerRelationshipType !== 'independent') {
+        const [personAId, personBId] = [fresh.userId, fresh.coBuyerId].sort()
+        await tx.userRelationship.deleteMany({ where: { personAId, personBId, type: { in: ['spouse', 'partner'] } } })
+        await tx.userRelationship.create({ data: { personAId, personBId, type: fresh.coBuyerRelationshipType } })
+      }
       const receivables = buildReceivables(sale.id, { downPayment: Number(sale.downPayment), downPaymentInstallmentCount: sale.downPaymentInstallmentCount, downPaymentFirstDueDate: sale.downPaymentFirstDueDate, installmentCount: sale.installmentCount, installmentValue: Number(sale.installmentValue), firstDueDate, saleDate: sale.createdAt })
       if (receivables.length) await tx.receivable.createMany({ data: receivables })
       const percentage = Number(settings?.defaultCommissionPercentage ?? 6)
@@ -412,7 +489,8 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
       if (!templateVersion) throw new Error('O empreendimento não possui modelo de contrato publicado.')
       const contractNumber = generateContractNumber()
       const generatedAt = new Date()
-      const rendered = await generateContractDocuments({ templatePath: templateVersion.filePath, sale: { ...created.sale, user: created.fresh.user, lot: created.fresh.lot, proposal: created.fresh }, contractNumber, generatedAt })
+      const participants = created.fresh.coBuyer ? [{ relationshipType: created.fresh.coBuyerRelationshipType || 'independent', user: created.fresh.coBuyer }] : []
+      const rendered = await generateContractDocuments({ templatePath: templateVersion.filePath, sale: { ...created.sale, user: created.fresh.user, participants, lot: created.fresh.lot, proposal: created.fresh }, contractNumber, generatedAt })
       if (rendered.missingVariables.length) throw new Error(`Dados ausentes no modelo: ${rendered.missingVariables.join(', ')}`)
       if (!rendered.docxPath) throw new Error('O DOCX do contrato não foi gerado.')
       await prisma.contract.create({ data: { saleId: created.sale.id, contractNumber, docxPath: rendered.docxPath, pdfPath: rendered.pdfPath, documentTemplateVersionId: templateVersion.id } })

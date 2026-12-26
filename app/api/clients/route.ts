@@ -109,6 +109,7 @@ export async function POST(req: Request) {
       data: {
         name: data.name.trim(),
         email: data.email.trim(),
+        phone: data.phone?.trim() || null,
         cpf: data.cpf || null,
         rg: data.rg || null,
         address: data.address || null,

@@ -44,6 +44,7 @@ export async function GET() {
     where: proposalAccessWhere(currentUserId),
     include: {
       user: true,
+      coBuyer: true,
       createdBy: { select: { id: true, name: true, email: true } },
       reviewedBy: { select: { id: true, name: true, email: true } },
       lot: {

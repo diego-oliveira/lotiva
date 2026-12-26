@@ -47,7 +47,7 @@ export function saleContinueUrl(developmentId: string, lotId: string, userId: st
 }
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const fieldPaths: Record<ImportField, string> = {
-  name: 'comprador.nome', email: 'comprador.email', cpf: 'comprador.cpf', rg: 'comprador.rg', birthDate: 'comprador.dataNascimento', profession: 'comprador.profissao', birthplace: 'comprador.naturalidade', maritalStatus: 'comprador.estadoCivil',
+  name: 'comprador.nome', email: 'comprador.email', phone: 'comprador.telefone', cpf: 'comprador.cpf', rg: 'comprador.rg', birthDate: 'comprador.dataNascimento', profession: 'comprador.profissao', birthplace: 'comprador.naturalidade', maritalStatus: 'comprador.estadoCivil',
   address: 'endereco.logradouro', addressNumber: 'endereco.numero', addressComplement: 'endereco.complemento', neighborhood: 'endereco.bairro', city: 'endereco.cidade', state: 'endereco.uf', zipCode: 'endereco.cep',
   developmentName: 'empreendimento', block: 'quadra', lot: 'lote', salePrice: 'pagamento.valorVenda', downPayment: 'pagamento.entrada', installmentCount: 'pagamento.quantidadeParcelas', firstDueDate: 'pagamento.primeiroVencimento', downPaymentInstallmentCount: 'pagamento.parcelasEntrada', downPaymentFirstDueDate: 'pagamento.vencimentoEntrada',
 }
@@ -56,8 +56,9 @@ export function canonicalJson(value: unknown): string {
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`
   return JSON.stringify(value)
 }
-export type DraftInput = { development: string; values: ImportValues; requester: string | null }
-export function parseDraftInput(input: unknown): DraftInput {
+export type IntegrationCoBuyerInput = { values: ImportValues; relationshipType: 'spouse' | 'partner' | 'independent' }
+export type DraftInput = { development: string; values: ImportValues; requester: string | null; notes: string | null; coBuyer: IntegrationCoBuyerInput | null }
+export function parseDraftInput(input: unknown, options: { allowProposalFields?: boolean } = {}): DraftInput {
   const fields: InvalidField[] = []
   function object(value: unknown, prefix: string, allowed: string[]) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) { fields.push({ campo: prefix || 'body', mensagem: 'Envie um objeto.' }); return {} as Record<string, unknown> }
@@ -65,8 +66,9 @@ export function parseDraftInput(input: unknown): DraftInput {
     for (const key of Object.keys(obj)) if (!allowed.includes(key)) fields.push({ campo: prefix ? `${prefix}.${key}` : key, mensagem: 'Campo não suportado.' })
     return obj
   }
-  const root = object(input, '', ['empreendimento', 'quadra', 'lote', 'comprador', 'endereco', 'pagamento', 'solicitante'])
-  const buyer = object(root.comprador, 'comprador', ['nome', 'email', 'cpf', 'rg', 'dataNascimento', 'profissao', 'naturalidade', 'estadoCivil'])
+  const allowedRoot = ['empreendimento', 'quadra', 'lote', 'comprador', 'endereco', 'pagamento', 'solicitante', ...(options.allowProposalFields ? ['observacoes', 'conjuge'] : [])]
+  const root = object(input, '', allowedRoot)
+  const buyer = object(root.comprador, 'comprador', ['nome', 'email', 'telefone', 'cpf', 'rg', 'dataNascimento', 'profissao', 'naturalidade', 'estadoCivil'])
   const address = object(root.endereco, 'endereco', ['logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'cep'])
   const payment = object(root.pagamento, 'pagamento', ['valorVenda', 'entrada', 'quantidadeParcelas', 'primeiroVencimento', 'parcelasEntrada', 'vencimentoEntrada'])
   function string(obj: Record<string, unknown>, key: string, path: string, required = false, max = 500) {
@@ -83,7 +85,7 @@ export function parseDraftInput(input: unknown): DraftInput {
   const development = string(root, 'empreendimento', 'empreendimento', true, 160)
   values.block = string(root, 'quadra', 'quadra', true, 60)
   values.lot = string(root, 'lote', 'lote', true, 60)
-  const buyerMap = { nome: 'name', email: 'email', cpf: 'cpf', rg: 'rg', dataNascimento: 'birthDate', profissao: 'profession', naturalidade: 'birthplace', estadoCivil: 'maritalStatus' } as const
+  const buyerMap = { nome: 'name', email: 'email', telefone: 'phone', cpf: 'cpf', rg: 'rg', dataNascimento: 'birthDate', profissao: 'profession', naturalidade: 'birthplace', estadoCivil: 'maritalStatus' } as const
   for (const [key, field] of Object.entries(buyerMap)) values[field] = string(buyer, key, `comprador.${key}`, ['nome', 'email', 'cpf'].includes(key))
   const addressMap = { logradouro: 'address', numero: 'addressNumber', complemento: 'addressComplement', bairro: 'neighborhood', cidade: 'city', uf: 'state', cep: 'zipCode' } as const
   for (const [key, field] of Object.entries(addressMap)) values[field] = string(address, key, `endereco.${key}`, !['numero', 'complemento'].includes(key))
@@ -104,8 +106,37 @@ export function parseDraftInput(input: unknown): DraftInput {
   const normalized = readImportValues(values)
   for (const [key, message] of Object.entries(importValidation(normalized))) fields.push({ campo: fieldPaths[key as ImportField], mensagem: message })
   const requester = root.solicitante === undefined ? '' : string(root, 'solicitante', 'solicitante', false, 160)
+  let notes: string | null = null
+  if (options.allowProposalFields && root.observacoes !== undefined && root.observacoes !== null) {
+    if (typeof root.observacoes !== 'string' || root.observacoes.length > 2000 || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(root.observacoes)) fields.push({ campo: 'observacoes', mensagem: 'Use texto de até 2000 caracteres.' })
+    else notes = root.observacoes.trim() || null
+  }
+  let coBuyer: IntegrationCoBuyerInput | null = null
+  if (options.allowProposalFields && root.conjuge !== undefined) {
+    if (!root.conjuge || typeof root.conjuge !== 'object' || Array.isArray(root.conjuge)) {
+      fields.push({ campo: 'conjuge', mensagem: 'Envie os dados do cônjuge como objeto.' })
+    }
+    const coBuyerObject = object(root.conjuge, 'conjuge', ['nome', 'email', 'telefone', 'cpf', 'rg', 'dataNascimento', 'profissao', 'naturalidade', 'estadoCivil', 'tipoVinculo', 'enderecoIgualComprador', 'endereco'])
+    const coBuyerValues = emptyImportValues()
+    const coBuyerMap = { nome: 'name', email: 'email', telefone: 'phone', cpf: 'cpf', rg: 'rg', dataNascimento: 'birthDate', profissao: 'profession', naturalidade: 'birthplace', estadoCivil: 'maritalStatus' } as const
+    for (const [key, field] of Object.entries(coBuyerMap)) coBuyerValues[field] = string(coBuyerObject, key, `conjuge.${key}`, ['nome', 'email'].includes(key))
+    const sameAddress = coBuyerObject.enderecoIgualComprador !== false
+    if (coBuyerObject.enderecoIgualComprador !== undefined && typeof coBuyerObject.enderecoIgualComprador !== 'boolean') fields.push({ campo: 'conjuge.enderecoIgualComprador', mensagem: 'Use true ou false.' })
+    if (sameAddress) {
+      for (const field of ['address', 'addressNumber', 'addressComplement', 'neighborhood', 'city', 'state', 'zipCode'] as const) coBuyerValues[field] = normalized[field]
+    } else {
+      const spouseAddress = object(coBuyerObject.endereco, 'conjuge.endereco', ['logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'cep'])
+      const spouseAddressMap = { logradouro: 'address', numero: 'addressNumber', complemento: 'addressComplement', bairro: 'neighborhood', cidade: 'city', uf: 'state', cep: 'zipCode' } as const
+      for (const [key, field] of Object.entries(spouseAddressMap)) coBuyerValues[field] = string(spouseAddress, key, `conjuge.endereco.${key}`, !['numero', 'complemento'].includes(key))
+    }
+    const relationshipType = coBuyerObject.tipoVinculo
+    if (!['spouse', 'partner', 'independent'].includes(String(relationshipType))) fields.push({ campo: 'conjuge.tipoVinculo', mensagem: 'Use spouse, partner ou independent.' })
+    const normalizedCoBuyer = readImportValues(coBuyerValues)
+    for (const [key, message] of Object.entries(importValidation(normalizedCoBuyer))) fields.push({ campo: fieldPaths[key as ImportField].replace('comprador.', 'conjuge.'), mensagem: message })
+    coBuyer = { values: normalizedCoBuyer, relationshipType: relationshipType as IntegrationCoBuyerInput['relationshipType'] }
+  }
   if (fields.length) throw new IntegrationError(422, 'VALIDATION_ERROR', 'Confira os campos informados.', fields)
-  return { development, values: normalized, requester: requester || null }
+  return { development, values: normalized, requester: requester || null, notes, coBuyer }
 }
 export function draftSource(values: ImportValues) {
   return (Object.entries(importFields) as [ImportField, string][]).map(([field, label]) => `${label}: ${values[field]}`).join('\n')

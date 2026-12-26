@@ -71,6 +71,7 @@ type ClientProfile = {
   id: string
   name: string
   email: string
+  phone?: string | null
   cpf?: string | null
   rg?: string | null
   address?: string | null
@@ -251,6 +252,10 @@ export default function ClientProfileDrawer({
                     </button>
                   </div>
                   <div className='mt-5 grid gap-3 md:grid-cols-2'>
+                    <div className='rounded-xl border border-border bg-surface px-4 py-3'>
+                      <p className='text-xs font-semibold uppercase text-muted'>Telefone / WhatsApp</p>
+                      <p className='mt-1 text-sm font-medium text-foreground'>{client.phone || 'Nao informado'}</p>
+                    </div>
                     {legalFields.map((field) => (
                       <div key={field.key} className='rounded-xl border border-border bg-surface px-4 py-3'>
                         <p className='text-xs font-semibold uppercase text-muted'>{field.label}</p>

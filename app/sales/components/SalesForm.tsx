@@ -74,6 +74,7 @@ interface User {
   id: string
   name: string
   email: string
+  phone?: string | null
   cpf?: string | null
   rg?: string | null
   address?: string | null
@@ -209,10 +210,12 @@ function getMinimumBalanceDueDate(saleDate: Date, downPaymentInstallmentCount: n
   return formatDateInput(date)
 }
 
-function getDocumentFormatError(form: { cpf: string; zipCode: string; state: string; birthDate: string }) {
+function getDocumentFormatError(form: { cpf: string; zipCode: string; state: string; birthDate: string; phone?: string }) {
   if (form.cpf && form.cpf.replace(/\D/g, '').length !== 11) return 'CPF deve ter 11 digitos.'
   if (form.zipCode && form.zipCode.replace(/\D/g, '').length !== 8) return 'CEP deve ter 8 digitos.'
   if (form.state && !/^[A-Za-z]{2}$/.test(form.state)) return 'UF deve ter 2 letras.'
+  const phoneDigits = form.phone?.replace(/\D/g, '') ?? ''
+  if (phoneDigits && (phoneDigits.length < 10 || phoneDigits.length > 15)) return 'Telefone deve ter entre 10 e 15 digitos.'
   if (form.birthDate) {
     const birthDate = new Date(`${form.birthDate}T12:00:00`)
     if (Number.isNaN(birthDate.getTime()) || birthDate > new Date()) return 'Informe uma data de nascimento valida.'
@@ -322,6 +325,7 @@ export default function SalesForm({
   const [quickCoBuyer, setQuickCoBuyer] = useState({ name: '', email: '' })
   const [quickCoBuyerSaving, setQuickCoBuyerSaving] = useState(false)
   const [documentForm, setDocumentForm] = useState({
+    phone: '',
     cpf: '',
     rg: '',
     address: '',
@@ -336,7 +340,7 @@ export default function SalesForm({
     birthplace: '',
     maritalStatus: '',
   })
-  const [coBuyerDocumentForm, setCoBuyerDocumentForm] = useState({ cpf: '', rg: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '', zipCode: '', birthDate: '', profession: '', birthplace: '', maritalStatus: '' })
+  const [coBuyerDocumentForm, setCoBuyerDocumentForm] = useState({ phone: '', cpf: '', rg: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '', zipCode: '', birthDate: '', profession: '', birthplace: '', maritalStatus: '' })
 
   const [formData, setFormData] = useState<SaleFormData>({
     userId: '',
@@ -533,6 +537,7 @@ export default function SalesForm({
   useEffect(() => {
     if (!selectedUser) return
     setDocumentForm({
+      phone: selectedUser.phone ?? '',
       cpf: selectedUser.cpf ?? '',
       rg: selectedUser.rg ?? '',
       address: selectedUser.address ?? '',
@@ -558,6 +563,7 @@ export default function SalesForm({
       ? 'Uniao estavel'
       : ''
     setCoBuyerDocumentForm({
+      phone: selectedCoBuyer?.phone ?? '',
       cpf: selectedCoBuyer?.cpf ?? '', rg: selectedCoBuyer?.rg ?? '', address: selectedCoBuyer?.address ?? '',
       addressNumber: selectedCoBuyer?.addressNumber ?? '', addressComplement: selectedCoBuyer?.addressComplement ?? '',
       neighborhood: selectedCoBuyer?.neighborhood ?? '', city: selectedCoBuyer?.city ?? '', state: selectedCoBuyer?.state ?? '', zipCode: selectedCoBuyer?.zipCode ?? '',
@@ -1517,6 +1523,7 @@ export default function SalesForm({
                       {errors.additionalDocumentFormat && <div className='mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700'>{errors.additionalDocumentFormat}</div>}
                       {errors.coBuyerDocuments && <div className='mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700'>{errors.coBuyerDocuments}</div>}
                       <div className='mt-4 grid gap-4 md:grid-cols-2'>
+                        <label className='block md:col-span-2'><span className='mb-2 block text-sm font-semibold text-foreground'>Telefone / WhatsApp</span><input type='tel' value={coBuyerDocumentForm.phone} onChange={(event) => updateCoBuyerDocumentField('phone', event.target.value)} placeholder='(71) 99999-9999' className='w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary' /></label>
                         <label className='block'><span className='mb-2 block text-sm font-semibold text-foreground'>CPF</span><input value={coBuyerDocumentForm.cpf} onChange={(event) => updateCoBuyerDocumentField('cpf', event.target.value)} className='w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary' /></label>
                         <label className='block'><span className='mb-2 block text-sm font-semibold text-foreground'>RG</span><input value={coBuyerDocumentForm.rg} onChange={(event) => updateCoBuyerDocumentField('rg', event.target.value)} className='w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary' /></label>
                         <label className='block'><span className='mb-2 block text-sm font-semibold text-foreground'>Data de nascimento</span><input type='date' value={coBuyerDocumentForm.birthDate} onChange={(event) => updateCoBuyerDocumentField('birthDate', event.target.value)} className='w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary' /></label>
@@ -1548,6 +1555,10 @@ export default function SalesForm({
                 <div className='my-5 border-t border-border pt-5'><h5 className='text-sm font-semibold text-foreground'>Dados pessoais e endereco</h5><p className='mt-1 text-xs text-muted'>Complete os dados desta pessoa para o contrato.</p></div>
                 {errors.primaryDocumentFormat && <div className='mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700'>{errors.primaryDocumentFormat}</div>}
                 <div className='grid gap-4 md:grid-cols-2'>
+                  <label className='block md:col-span-2'>
+                    <span className='mb-2 block text-sm font-semibold text-foreground'>Telefone / WhatsApp</span>
+                    <input type='tel' value={documentForm.phone} onChange={(event) => updateDocumentField('phone', event.target.value)} placeholder='(71) 99999-9999' className='w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-primary' />
+                  </label>
                   <label className='block'>
                     <span className='mb-2 block text-sm font-semibold text-foreground'>CPF</span>
                     <input
