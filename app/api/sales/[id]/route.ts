@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { requireAuthenticatedUser } from '@/lib/auth'
-import { forbiddenResponse, lotAccessWhere, reservationAccessWhere, saleAccessWhere } from '@/lib/access-control'
+import { forbiddenResponse, lotAccessWhere, reservationAccessWhere, saleAccessWhere, userAccessWithinAccessibleCompaniesWhere } from '@/lib/access-control'
 import { NextResponse } from 'next/server'
 import { createLotEvent } from '@/lib/lot-events'
 import { hasDevelopmentPermission } from '@/lib/permissions'
@@ -186,20 +186,15 @@ export async function PUT(req: Request, { params }: Params) {
     if (!lot?.block.developmentId) return forbiddenResponse()
     if (!(await hasDevelopmentPermission(currentUserId, lot.block.developmentId, 'admin'))) return forbiddenResponse()
 
-    const buyerMembership = await prisma.developmentUser.findUnique({
-      where: {
-        developmentId_userId: {
-          developmentId: lot.block.developmentId,
-          userId: data.userId,
-        },
-      },
+    const buyerAccess = await prisma.user.findFirst({
+      where: { id: data.userId, ...userAccessWithinAccessibleCompaniesWhere(currentUserId) },
       select: { id: true },
     })
-    if (!buyerMembership) return forbiddenResponse()
+    if (!buyerAccess) return NextResponse.json({ error: 'Selecione um cliente acessível pela sua empresa.' }, { status: 400 })
 
     if (data.coBuyerId) {
       if (data.coBuyerId === data.userId) return NextResponse.json({ error: 'A pessoa adicional deve ser diferente do comprador principal.' }, { status: 400 })
-      const participant = await prisma.user.findFirst({ where: { id: data.coBuyerId, OR: [{ memberships: { some: { developmentId: lot.block.developmentId } } }, { companyMemberships: { some: { companyId: lot.block.development!.companyId } } }] } })
+      const participant = await prisma.user.findFirst({ where: { id: data.coBuyerId, ...userAccessWithinAccessibleCompaniesWhere(currentUserId) } })
       if (!participant) return NextResponse.json({ error: 'Selecione uma pessoa adicional valida.' }, { status: 400 })
       const missing = (['cpf', 'rg', 'address', 'birthDate', 'profession', 'birthplace', 'maritalStatus'] as const).filter((field) => !participant[field])
       if (missing.length) return NextResponse.json({ error: 'A pessoa adicional nao tem todos os dados legais preenchidos.' }, { status: 400 })

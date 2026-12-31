@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { requireAuthenticatedUser } from '@/lib/auth'
-import { forbiddenResponse, lotAccessWhere, reservationAccessWhere, userAccessWhere } from '@/lib/access-control'
+import { forbiddenResponse, lotAccessWhere, reservationAccessWhere, userAccessWithinAccessibleCompaniesWhere } from '@/lib/access-control'
 import { NextResponse } from 'next/server'
 import { createLotEvent } from '@/lib/lot-events'
 import { hasDevelopmentPermission } from '@/lib/permissions'
@@ -62,7 +62,7 @@ export async function PUT(req: Request, { params }: Params) {
       prisma.user.findFirst({
         where: {
           id: data.userId,
-          ...userAccessWhere(currentUserId),
+          ...userAccessWithinAccessibleCompaniesWhere(currentUserId),
         },
         select: { id: true, name: true },
       }),

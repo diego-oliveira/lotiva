@@ -954,15 +954,6 @@ export default function SalesForm({
       setErrors((current) => ({ ...current, documents: '' }))
       setDocumentNotice(null)
 
-      const memberships = selectedUser.memberships?.map((membership) => ({
-        developmentId: membership.development.id,
-        roleId: membership.roles[0]?.role.id ?? '',
-      })) ?? []
-      const companyMemberships = selectedUser.companyMemberships?.map((membership) => ({
-        companyId: membership.company.id,
-        roleId: membership.roles[0]?.role.id ?? '',
-      })) ?? []
-
       const response = await fetch(`/api/clients/${selectedUser.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -970,8 +961,6 @@ export default function SalesForm({
           name: selectedUser.name,
           email: selectedUser.email,
           ...documentForm,
-          memberships,
-          companyMemberships,
         }),
       })
 
@@ -992,8 +981,7 @@ export default function SalesForm({
             name: selectedCoBuyer.name,
             email: selectedCoBuyer.email,
             ...coBuyerDocumentForm,
-            memberships: isNewParticipant && targetDevelopmentId ? [{ developmentId: targetDevelopmentId, roleId: '' }] : selectedCoBuyer.memberships?.map((membership) => ({ developmentId: membership.development.id, roleId: membership.roles[0]?.role.id ?? '' })) ?? [],
-            companyMemberships: selectedCoBuyer.companyMemberships?.map((membership) => ({ companyId: membership.company.id, roleId: membership.roles[0]?.role.id ?? '' })) ?? [],
+            ...(isNewParticipant && targetDevelopmentId ? { memberships: [{ developmentId: targetDevelopmentId, roleId: '' }] } : {}),
           }),
         })
         if (!coBuyerResponse.ok) {
@@ -1063,12 +1051,8 @@ export default function SalesForm({
       setAdditionalSaveStatus('saving')
       const isNewParticipant = selectedCoBuyer.id === 'new-sale-participant'
       const targetDevelopmentId = formDevelopmentId || selectedLot?.block.development?.id
-      const memberships = isNewParticipant && targetDevelopmentId
-        ? [{ developmentId: targetDevelopmentId, roleId: '' }]
-        : selectedCoBuyer.memberships?.map((membership) => ({ developmentId: membership.development.id, roleId: membership.roles[0]?.role.id ?? '' })) ?? []
-      const companyMemberships = selectedCoBuyer.companyMemberships?.map((membership) => ({ companyId: membership.company.id, roleId: membership.roles[0]?.role.id ?? '' })) ?? []
       try {
-        const response = await fetch(isNewParticipant ? '/api/clients' : `/api/clients/${selectedCoBuyer.id}`, { method: isNewParticipant ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: selectedCoBuyer.name, email: selectedCoBuyer.email, ...coBuyerDocumentForm, memberships, companyMemberships }) })
+        const response = await fetch(isNewParticipant ? '/api/clients' : `/api/clients/${selectedCoBuyer.id}`, { method: isNewParticipant ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: selectedCoBuyer.name, email: selectedCoBuyer.email, ...coBuyerDocumentForm, ...(isNewParticipant && targetDevelopmentId ? { memberships: [{ developmentId: targetDevelopmentId, roleId: '' }] } : {}) }) })
         if (!response.ok) throw new Error((await response.json()).error || 'Erro ao salvar')
         const updatedUser = await response.json()
         setUsers((current) => [updatedUser, ...current.filter((user) => user.id !== selectedCoBuyer.id && user.id !== updatedUser.id)])

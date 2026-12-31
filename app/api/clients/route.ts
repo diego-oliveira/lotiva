@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { requireAuthenticatedUser } from '@/lib/auth'
-import { companyAccessWhere, forbiddenResponse, hasAccessToAllCompanies, hasAccessToAllDevelopments, membershipWhere, userAccessWhere } from '@/lib/access-control'
+import { companyAccessWhere, forbiddenResponse, hasAccessToAllCompanies, hasAccessToAllDevelopments, membershipWhere, operationalClientsWhere, userAccessWhere } from '@/lib/access-control'
 import { hasAnyDevelopmentPermission } from '@/lib/permissions'
 import { NextResponse } from 'next/server'
 
@@ -44,19 +44,7 @@ export async function GET(req: Request) {
     }
 
     const clients = await prisma.user.findMany({
-      where: {
-        AND: [
-          userAccessWhere(currentUserId),
-          ...(!canManageUsers && operational ? [{
-            memberships: {
-              some: {
-                development: membershipWhere(currentUserId),
-                roles: { none: {} },
-              },
-            },
-          }] : []),
-        ],
-      },
+      where: operational ? operationalClientsWhere(currentUserId, canManageUsers) : userAccessWhere(currentUserId),
       include: membershipInclude(currentUserId),
       orderBy: { createdAt: 'desc' },
     })

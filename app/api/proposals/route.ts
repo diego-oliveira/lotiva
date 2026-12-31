@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { requireAuthenticatedUser } from '@/lib/auth'
-import { forbiddenResponse, lotAccessWhere, proposalAccessWhere } from '@/lib/access-control'
+import { forbiddenResponse, lotAccessWhere, proposalAccessWhere, userAccessWithinAccessibleCompaniesWhere } from '@/lib/access-control'
 import { NextResponse } from 'next/server'
 import { createLotEvent } from '@/lib/lot-events'
 import { hasDevelopmentPermission } from '@/lib/permissions'
@@ -118,16 +118,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Este lote ja foi vendido.' }, { status: 400 })
     }
 
-    const buyerMembership = await prisma.developmentUser.findUnique({
-      where: {
-        developmentId_userId: {
-          developmentId: lot.block.developmentId,
-          userId: data.userId,
-        },
-      },
+    const buyerAccess = await prisma.user.findFirst({
+      where: { id: data.userId, ...userAccessWithinAccessibleCompaniesWhere(currentUserId) },
       select: { id: true },
     })
-    if (!buyerMembership) return forbiddenResponse()
+    if (!buyerAccess) return NextResponse.json({ error: 'Selecione um cliente acessível pela sua empresa.' }, { status: 400 })
 
 
     const salePrice = toNumber(data.salePrice)

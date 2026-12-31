@@ -1,7 +1,7 @@
 // app/api/sales/route.ts
 import { prisma } from '@/lib/prisma'
 import { requireAuthenticatedUser } from '@/lib/auth'
-import { forbiddenResponse, lotAccessWhere, proposalAccessWhere, reservationAccessWhere, saleAccessWhere } from '@/lib/access-control'
+import { forbiddenResponse, lotAccessWhere, proposalAccessWhere, reservationAccessWhere, saleAccessWhere, userAccessWithinAccessibleCompaniesWhere } from '@/lib/access-control'
 import { NextResponse } from 'next/server'
 import { generateContractNumber } from '@/lib/document-templates'
 import { generateContractDocuments } from '@/lib/contractDocuments'
@@ -211,30 +211,12 @@ export async function POST(req: Request) {
     }
 
     const buyerAccess = await prisma.user.findFirst({
-      where: {
-        id: data.userId,
-        OR: [
-          {
-            memberships: {
-              some: {
-                developmentId: development.id,
-              },
-            },
-          },
-          {
-            companyMemberships: {
-              some: {
-                companyId: development.companyId,
-              },
-            },
-          },
-        ],
-      },
+      where: { id: data.userId, ...userAccessWithinAccessibleCompaniesWhere(currentUserId) },
       select: { id: true },
     })
     if (!buyerAccess) {
       return NextResponse.json(
-        { error: 'A pessoa selecionada nao tem acesso ao empreendimento ou a empresa deste lote.' },
+        { error: 'Selecione um cliente acessível pela sua empresa.' },
         { status: 400 },
       )
     }
@@ -329,15 +311,7 @@ export async function POST(req: Request) {
     }
     const coBuyerId = data.coBuyerId ?? null
     const relationshipType = ['spouse', 'partner', 'independent'].includes(data.relationshipType) ? data.relationshipType : 'independent'
-    const coBuyer = coBuyerId ? await prisma.user.findFirst({
-      where: {
-        id: coBuyerId,
-        OR: [
-          { memberships: { some: { developmentId: development.id } } },
-          { companyMemberships: { some: { companyId: development.companyId } } },
-        ],
-      },
-    }) : null
+    const coBuyer = coBuyerId ? await prisma.user.findFirst({ where: { id: coBuyerId, ...userAccessWithinAccessibleCompaniesWhere(currentUserId) } }) : null
     if (coBuyerId && (!coBuyer || coBuyerId === data.userId)) {
       return NextResponse.json({ error: 'Selecione um segundo comprador valido.' }, { status: 400 })
     }

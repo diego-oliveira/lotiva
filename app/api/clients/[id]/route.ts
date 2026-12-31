@@ -8,10 +8,12 @@ import {
   hasAccessToAllDevelopments,
   manageableUserWhere,
   membershipWhere,
+  operationalClientsWhere,
   proposalAccessWhere,
   reservationAccessWhere,
   saleAccessWhere,
   userAccessWhere,
+  userAccessWithinAccessibleCompaniesWhere,
 } from '@/lib/access-control'
 import { hasAnyDevelopmentPermission } from '@/lib/permissions'
 import { NextResponse } from 'next/server'
@@ -61,7 +63,7 @@ export async function GET(req: Request, { params }: Params) {
     const client = await prisma.user.findFirst({
       where: {
         id,
-        ...userAccessWhere(currentUserId),
+        ...(operational ? operationalClientsWhere(currentUserId, canManageUsers) : userAccessWhere(currentUserId)),
       },
       include: {
         ...membershipInclude(currentUserId),
@@ -135,34 +137,40 @@ export async function PUT(req: Request, { params }: Params) {
 
     const { id } = await params
     const data = await req.json()
-    const memberships: { developmentId: string; roleId: string }[] = data.memberships ?? []
-    const companyMemberships: { companyId: string; roleId: string }[] = data.companyMemberships ?? []
+    const updatesMemberships = Object.hasOwn(data, 'memberships') || Object.hasOwn(data, 'companyMemberships')
+    if (updatesMemberships && ((data.memberships !== undefined && !Array.isArray(data.memberships)) || (data.companyMemberships !== undefined && !Array.isArray(data.companyMemberships)))) {
+      return NextResponse.json({ error: 'Os vínculos enviados são inválidos.' }, { status: 400 })
+    }
+    const memberships: { developmentId: string; roleId: string }[] = Array.isArray(data.memberships) ? data.memberships : []
+    const companyMemberships: { companyId: string; roleId: string }[] = Array.isArray(data.companyMemberships) ? data.companyMemberships : []
     const canManageUsers = await hasAnyDevelopmentPermission(currentUserId, 'manageUsers')
-    if (!canManageUsers && memberships.some((membership) => membership.roleId)) return forbiddenResponse()
-    if (!canManageUsers && companyMemberships.length > 0) return forbiddenResponse()
-    if (memberships.length === 0 && companyMemberships.length === 0) {
+    if (updatesMemberships && !canManageUsers && memberships.some((membership) => membership.roleId)) return forbiddenResponse()
+    if (updatesMemberships && !canManageUsers && companyMemberships.length > 0) return forbiddenResponse()
+    if (updatesMemberships && memberships.length === 0 && companyMemberships.length === 0) {
       return NextResponse.json({ error: 'Selecione pelo menos uma empresa ou empreendimento.' }, { status: 400 })
     }
     const canAccessClient = await prisma.user.findFirst({
       where: {
         id,
-        ...manageableUserWhere(currentUserId),
+        ...(updatesMemberships ? manageableUserWhere(currentUserId) : userAccessWithinAccessibleCompaniesWhere(currentUserId)),
       },
       select: { id: true },
     })
     if (!canAccessClient) return forbiddenResponse()
 
-    const [canAssignMemberships, canAssignCompanyMemberships] = await Promise.all([
-      hasAccessToAllDevelopments(
-        currentUserId,
-        memberships.map((membership) => membership.developmentId),
-      ),
-      hasAccessToAllCompanies(
-        currentUserId,
-        companyMemberships.map((membership) => membership.companyId),
-      ),
-    ])
-    if (!canAssignMemberships || !canAssignCompanyMemberships) return forbiddenResponse()
+    if (updatesMemberships) {
+      const [canAssignMemberships, canAssignCompanyMemberships] = await Promise.all([
+        hasAccessToAllDevelopments(
+          currentUserId,
+          memberships.map((membership) => membership.developmentId),
+        ),
+        hasAccessToAllCompanies(
+          currentUserId,
+          companyMemberships.map((membership) => membership.companyId),
+        ),
+      ])
+      if (!canAssignMemberships || !canAssignCompanyMemberships) return forbiddenResponse()
+    }
 
     await prisma.user.update({
       where: { id },
@@ -186,71 +194,73 @@ export async function PUT(req: Request, { params }: Params) {
       },
     })
 
-    const accessibleDevelopmentIds = await getAccessibleDevelopmentIds(currentUserId)
-    const existing = await prisma.developmentUser.findMany({
-      where: {
-        userId: id,
-        developmentId: {
-          in: accessibleDevelopmentIds,
+    if (updatesMemberships) {
+      const accessibleDevelopmentIds = await getAccessibleDevelopmentIds(currentUserId)
+      const existing = await prisma.developmentUser.findMany({
+        where: {
+          userId: id,
+          developmentId: {
+            in: accessibleDevelopmentIds,
+          },
         },
-      },
-    })
-    for (const du of existing) {
-      await prisma.developmentUserRole.deleteMany({ where: { developmentUserId: du.id } })
-    }
-    await prisma.developmentUser.deleteMany({
-      where: {
-        userId: id,
-        developmentId: {
-          in: accessibleDevelopmentIds,
-        },
-      },
-    })
-
-    const accessibleCompanies = await prisma.company.findMany({
-      where: companyAccessWhere(currentUserId),
-      select: { id: true },
-    })
-    const accessibleCompanyIds = accessibleCompanies.map((company) => company.id)
-    const existingCompanyMemberships = await prisma.companyUser.findMany({
-      where: {
-        userId: id,
-        companyId: {
-          in: accessibleCompanyIds,
-        },
-      },
-    })
-    for (const companyUser of existingCompanyMemberships) {
-      await prisma.companyUserRole.deleteMany({ where: { companyUserId: companyUser.id } })
-    }
-    await prisma.companyUser.deleteMany({
-      where: {
-        userId: id,
-        companyId: {
-          in: accessibleCompanyIds,
-        },
-      },
-    })
-
-    for (const m of memberships) {
-      if (!m.developmentId) continue
-      const devUser = await prisma.developmentUser.create({
-        data: { developmentId: m.developmentId, userId: id },
       })
-      if (m.roleId) {
-        await prisma.developmentUserRole.create({
-          data: { developmentUserId: devUser.id, roleId: m.roleId },
+      for (const du of existing) {
+        await prisma.developmentUserRole.deleteMany({ where: { developmentUserId: du.id } })
+      }
+      await prisma.developmentUser.deleteMany({
+        where: {
+          userId: id,
+          developmentId: {
+            in: accessibleDevelopmentIds,
+          },
+        },
+      })
+
+      const accessibleCompanies = await prisma.company.findMany({
+        where: companyAccessWhere(currentUserId),
+        select: { id: true },
+      })
+      const accessibleCompanyIds = accessibleCompanies.map((company) => company.id)
+      const existingCompanyMemberships = await prisma.companyUser.findMany({
+        where: {
+          userId: id,
+          companyId: {
+            in: accessibleCompanyIds,
+          },
+        },
+      })
+      for (const companyUser of existingCompanyMemberships) {
+        await prisma.companyUserRole.deleteMany({ where: { companyUserId: companyUser.id } })
+      }
+      await prisma.companyUser.deleteMany({
+        where: {
+          userId: id,
+          companyId: {
+            in: accessibleCompanyIds,
+          },
+        },
+      })
+
+      for (const m of memberships) {
+        if (!m.developmentId) continue
+        const devUser = await prisma.developmentUser.create({
+          data: { developmentId: m.developmentId, userId: id },
+        })
+        if (m.roleId) {
+          await prisma.developmentUserRole.create({
+            data: { developmentUserId: devUser.id, roleId: m.roleId },
+          })
+        }
+      }
+      for (const m of companyMemberships) {
+        if (!m.companyId || !m.roleId) continue
+        const companyUser = await prisma.companyUser.create({
+          data: { companyId: m.companyId, userId: id },
+        })
+        await prisma.companyUserRole.create({
+          data: { companyUserId: companyUser.id, roleId: m.roleId },
         })
       }
-    }
-    for (const m of companyMemberships) {
-      if (!m.companyId || !m.roleId) continue
-      const companyUser = await prisma.companyUser.create({
-        data: { companyId: m.companyId, userId: id },
-      })
-      await prisma.companyUserRole.create({
-        data: { companyUserId: companyUser.id, roleId: m.roleId },
-      })
     }
 
     const user = await prisma.user.findUnique({ where: { id }, include: membershipInclude(currentUserId) })

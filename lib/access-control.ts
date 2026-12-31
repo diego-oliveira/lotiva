@@ -251,6 +251,59 @@ export function userAccessWhere(userId: string) {
   }
 }
 
+export function userAccessWithinAccessibleCompaniesWhere(userId: string) {
+  const accessibleCompany = companyAccessWhere(userId)
+  return {
+    OR: [
+      {
+        memberships: {
+          some: {
+            development: {
+              deletedAt: null,
+              company: accessibleCompany,
+            },
+          },
+        },
+      },
+      {
+        companyMemberships: {
+          some: {
+            company: accessibleCompany,
+          },
+        },
+      },
+    ],
+  }
+}
+
+export function operationalClientsWhere(userId: string, includeStaff: boolean) {
+  const accessibleCompany = companyAccessWhere(userId)
+  const noRole = includeStaff ? {} : { roles: { none: {} } }
+  return {
+    OR: [
+      {
+        memberships: {
+          some: {
+            ...noRole,
+            development: {
+              deletedAt: null,
+              company: accessibleCompany,
+            },
+          },
+        },
+      },
+      {
+        companyMemberships: {
+          some: {
+            ...noRole,
+            company: accessibleCompany,
+          },
+        },
+      },
+    ],
+  }
+}
+
 export function manageableUserWhere(userId: string) {
   return {
     AND: [
