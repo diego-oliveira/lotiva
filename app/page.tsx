@@ -179,7 +179,7 @@ export default async function Home({ searchParams }: HomeProps) {
       },
     }),
     prisma.sale.findMany({
-      where: { lot: { block: { developmentId: { in: scopeIds } } } },
+      where: { status: 'active', lot: { block: { developmentId: { in: scopeIds } } } },
       include: {
         user: true,
         lot: { include: { block: { include: { development: { select: { name: true } } } } } },
@@ -187,7 +187,7 @@ export default async function Home({ searchParams }: HomeProps) {
       orderBy: { createdAt: 'desc' },
     }),
     prisma.receivable.findMany({
-      where: { sale: { lot: { block: { developmentId: { in: scopeIds } } } } },
+      where: { status: { not: 'cancelled' }, sale: { status: 'active', lot: { block: { developmentId: { in: scopeIds } } } } },
       include: {
         sale: {
           include: {

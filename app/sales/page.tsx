@@ -66,6 +66,9 @@ interface Sale {
   firstDueDate?: string | null
   annualAdjustment: boolean
   totalValue: number
+  status: string
+  cancelledAt?: string | null
+  cancellationReason?: string | null
   createdAt: string
   updatedAt: string
   user: User
@@ -79,6 +82,7 @@ interface Sale {
   } | null
   canManagePayments?: boolean
   canCancelPayments?: boolean
+  canCancelSale?: boolean
   canApproveAdjustments?: boolean
   canReconcilePayments?: boolean
   paymentConnections?: Array<{
@@ -249,6 +253,25 @@ function SalesContent() {
     })
   }
 
+  const handleCancelSale = async (sale: Sale) => {
+    if (!window.confirm(`Cancelar a venda de ${sale.user.name}, Quadra ${sale.lot.block.identifier}, Lote ${sale.lot.identifier}? O lote será atualizado para nova negociação, respeitando outras reservas ativas.`)) return
+    const reason = window.prompt('Informe o motivo do cancelamento:')?.trim()
+    if (!reason) return
+    try {
+      const response = await fetch(`/api/sales/${sale.id}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || 'Não foi possível cancelar a venda.')
+      await fetchSales()
+      window.alert('Venda cancelada. O histórico foi preservado e a disponibilidade do lote foi atualizada.')
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Não foi possível cancelar a venda.')
+    }
+  }
+
   const handleViewContract = (saleId: string) => {
     setContractSaleId(saleId)
     setShowContract(true)
@@ -315,13 +338,14 @@ function SalesContent() {
   })
 
   const totals = filteredSales.reduce(
-    (acc, sale) => ({
+    (acc, sale) => sale.status === 'cancelled' ? acc : ({
       totalValue: acc.totalValue + sale.totalValue,
       downPayment: acc.downPayment + sale.downPayment,
       openBalance: acc.openBalance + sale.totalValue - sale.downPayment,
     }),
     { totalValue: 0, downPayment: 0, openBalance: 0 },
   )
+  const activeSaleCount = filteredSales.filter((sale) => sale.status !== 'cancelled').length
 
   if (loading) {
     return (
@@ -381,8 +405,8 @@ function SalesContent() {
 
       <section className='grid gap-4 md:grid-cols-4'>
         <div className='metric-card px-5 py-4'>
-          <p className='metric-label'>Vendas</p>
-          <p className='metric-value'>{filteredSales.length}</p>
+          <p className='metric-label'>Vendas ativas</p>
+          <p className='metric-value'>{activeSaleCount}</p>
         </div>
         <div className='metric-card px-5 py-4'>
           <p className='metric-label'>Valor contratado</p>
@@ -466,7 +490,7 @@ function SalesContent() {
               </thead>
               <tbody className='divide-y divide-border bg-surface'>
                 {filteredSales.map((sale) => (
-                  <tr key={sale.id} className='transition hover:bg-surface-secondary/70'>
+                  <tr key={sale.id} className={`transition hover:bg-surface-secondary/70 ${sale.status === 'cancelled' ? 'opacity-70' : ''}`}>
                     <td className='whitespace-nowrap px-6 py-4'>
                       <div className='flex items-center gap-4'>
                         <div className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-white'>
@@ -474,6 +498,7 @@ function SalesContent() {
                         </div>
                         <div>
                           <div className='text-sm font-semibold text-foreground'>{sale.user.name}</div>
+                          {sale.status === 'cancelled' && <span title={sale.cancellationReason ?? undefined} className='mt-1 inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700'>Venda cancelada</span>}
                           <div className='text-sm text-muted'>{sale.user.email}</div>
                         </div>
                       </div>
@@ -491,16 +516,16 @@ function SalesContent() {
                     <td className='whitespace-nowrap px-6 py-4 text-sm text-muted'>{formatDate(sale.createdAt)}</td>
                     <td className='whitespace-nowrap px-6 py-4 text-right text-sm font-semibold'>
                       <div className='flex items-center justify-end gap-2'>
-                        {canCreateSales && <button onClick={() => handleViewContract(sale.id)} className='rounded-xl px-3 py-2 text-primary transition hover:bg-primary/8'>
+                        {sale.status !== 'cancelled' && canCreateSales && <button onClick={() => handleViewContract(sale.id)} className='rounded-xl px-3 py-2 text-primary transition hover:bg-primary/8'>
                           Contrato
                         </button>}
-                        <button onClick={() => handleViewReceivables(sale)} className='rounded-xl px-3 py-2 text-primary transition hover:bg-primary/8'>
+                        {sale.status !== 'cancelled' && <button onClick={() => handleViewReceivables(sale)} className='rounded-xl px-3 py-2 text-primary transition hover:bg-primary/8'>
                           Parcelas
-                        </button>
-                        <button onClick={() => setCommissionSaleId(sale.id)} className='rounded-xl px-3 py-2 text-primary transition hover:bg-primary/8'>
+                        </button>}
+                        {sale.status !== 'cancelled' && <button onClick={() => setCommissionSaleId(sale.id)} className='rounded-xl px-3 py-2 text-primary transition hover:bg-primary/8'>
                           Comissoes
-                        </button>
-                        {canCorrectSales && (
+                        </button>}
+                        {sale.status !== 'cancelled' && canCorrectSales && (
                           <button
                             onClick={() => handleEditSale(sale)}
                             title='Corrigir venda'
@@ -509,6 +534,7 @@ function SalesContent() {
                             Corrigir
                           </button>
                         )}
+                        {sale.status !== 'cancelled' && sale.canCancelSale && <button onClick={() => handleCancelSale(sale)} className='rounded-xl px-3 py-2 text-red-700 transition hover:bg-red-50'>Cancelar venda</button>}
                       </div>
                     </td>
                   </tr>

@@ -26,7 +26,8 @@ export async function GET(req: Request) {
         },
         orderBy: { createdAt: 'desc' },
       },
-      sale: {
+      sales: {
+        where: { status: 'active' },
         include: {
           user: true,
           contract: true,
@@ -104,6 +105,7 @@ export async function GET(req: Request) {
       if (!reservation) {
         return {
           ...lot,
+          sale: lot.sales[0] ?? null,
           reservations,
           canReleaseHold,
           canManageReservation: isDevelopmentAdmin,
@@ -116,8 +118,9 @@ export async function GET(req: Request) {
         ? lot.proposals.find((proposal) => proposal.id === latestProposal.id)
         : null
 
-      return {
+        return {
         ...lot,
+          sale: lot.sales[0] ?? null,
         reservations,
         canReleaseHold,
         canManageReservation: reservation.createdById === userId || isDevelopmentAdmin,

@@ -50,7 +50,7 @@ export async function POST(req: Request, { params }: Params) {
       const applied = draft!.applied as { clientId: string; lotId: string; values: unknown }
       const client = await prisma.user.findFirst({ where: { id: applied.clientId, ...manageableUserWhere(userId) }, include: clientMemberships(userId) })
       if (!client) throw new ImportError('Cliente indisponível para edição.', 403)
-      const lot = applied.lotId ? await prisma.lot.findFirst({ where: { id: applied.lotId, status: 'available', block: { developmentId: draft!.developmentId }, sale: null, reservations: { none: { cancelledAt: null, status: { not: 'cancelled' } } } }, select: { id: true } }) : null
+      const lot = applied.lotId ? await prisma.lot.findFirst({ where: { id: applied.lotId, status: 'available', block: { developmentId: draft!.developmentId }, sales: { none: { status: 'active' } }, reservations: { none: { cancelledAt: null, status: { not: 'cancelled' } } } }, select: { id: true } }) : null
       return NextResponse.json({ client, lotId: lot?.id || '', values: readImportValues(applied.values), developmentId: draft!.developmentId })
     }
     if (draft!.status === 'applied') throw new ImportError('Este rascunho já foi utilizado. Confira o cliente na venda.', 409)
@@ -80,8 +80,8 @@ export async function POST(req: Request, { params }: Params) {
       if (matches.some((client) => client.id !== clientId)) throw new ImportError('CPF e e-mail correspondem a cadastros diferentes. Confira os dados.', 409)
       if (existing?.cpf && values.cpf && existing.cpf.replace(/\D/g, '') !== values.cpf) throw new ImportError('O CPF informado é diferente do cliente selecionado. Confira a seleção.', 409)
       if (lotId) {
-        const lot = await tx.lot.findFirst({ where: { id: lotId, block: { developmentId: draft!.developmentId } }, include: { block: true, sale: { select: { id: true } }, reservations: true } })
-        if (!lot || lot.status !== 'available' || lot.sale || lot.reservations.some((r) => !r.cancelledAt && r.status !== 'cancelled')) throw new ImportError('O lote não está disponível. Escolha o lote no fluxo da venda.', 409)
+        const lot = await tx.lot.findFirst({ where: { id: lotId, block: { developmentId: draft!.developmentId } }, include: { block: true, sales: { where: { status: 'active' }, select: { id: true } }, reservations: true } })
+        if (!lot || lot.status !== 'available' || lot.sales.length || lot.reservations.some((r) => !r.cancelledAt && r.status !== 'cancelled')) throw new ImportError('O lote não está disponível. Escolha o lote no fluxo da venda.', 409)
         if (normalizeIdentifier(lot.identifier) !== normalizeIdentifier(values.lot) || normalizeIdentifier(lot.block.identifier) !== normalizeIdentifier(values.block)) throw new ImportError('Quadra e lote não correspondem ao lote selecionado.')
       }
       const buyer = Object.fromEntries(buyerFields.filter((field) => values[field]).map((field) => [field, field === 'birthDate' ? new Date(`${values[field]}T12:00:00Z`) : values[field]]))

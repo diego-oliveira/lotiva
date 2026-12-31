@@ -99,7 +99,7 @@ export async function POST(req: Request) {
         ...lotAccessWhere(currentUserId),
       },
       include: {
-        sale: true,
+        sales: { where: { status: 'active' }, select: { id: true } },
         block: {
           include: {
             development: {
@@ -114,7 +114,7 @@ export async function POST(req: Request) {
     })
     if (!lot?.block.developmentId) return forbiddenResponse()
     if (!(await hasDevelopmentPermission(currentUserId, lot.block.developmentId, 'sales'))) return forbiddenResponse()
-    if (lot.sale || lot.status === 'sold') {
+    if (lot.sales.length || lot.status === 'sold') {
       return NextResponse.json({ error: 'Este lote ja foi vendido.' }, { status: 400 })
     }
 

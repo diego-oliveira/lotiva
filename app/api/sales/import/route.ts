@@ -148,7 +148,7 @@ export async function POST(req: Request) {
     },
     include: {
       block: true,
-      sale: true,
+      sales: { where: { status: 'active' }, select: { id: true } },
     },
   })
   const lotsByKey = new Map(lots.map((lot) => [`${lot.block.identifier.toLowerCase()}::${lot.identifier.toLowerCase()}`, lot]))
@@ -157,7 +157,7 @@ export async function POST(req: Request) {
     const key = `${String(row.blockIdentifier || '').trim().toLowerCase()}::${String(row.lotIdentifier || '').trim().toLowerCase()}`
     const lot = lotsByKey.get(key)
     if (!lot) errors.push(`Linha ${index + 1}: lote nao encontrado para quadra/lote informados.`)
-    if (lot?.sale) errors.push(`Linha ${index + 1}: lote ja possui venda cadastrada.`)
+    if (lot?.sales.length) errors.push(`Linha ${index + 1}: lote ja possui venda cadastrada.`)
   })
 
   const cpfs = rows.map((row) => normalizeDocument(row.clientCpf)).filter((cpf): cpf is string => Boolean(cpf))

@@ -52,7 +52,7 @@ export async function POST(req: Request) {
               },
             },
           },
-          sale: true,
+          sales: { where: { status: 'active' }, select: { id: true } },
           reservations: {
             include: { sale: true },
             orderBy: { createdAt: 'desc' },
@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     if (!lot || !user) return forbiddenResponse()
     const developmentId = lot.block.developmentId
     if (!developmentId || !(await hasDevelopmentPermission(currentUserId, developmentId, 'sales'))) return forbiddenResponse()
-    if (lot.sale || lot.status === 'sold') {
+    if (lot.sales.length || lot.status === 'sold') {
       return NextResponse.json({ error: 'Este lote ja foi vendido.' }, { status: 400 })
     }
 
@@ -80,7 +80,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'A validade da reserva deve ser futura.' }, { status: 400 })
     }
 
-    const existingReservation = lot.reservations[0]
+    const existingReservation = lot.reservations.find((reservation) => !reservation.cancelledAt && reservation.status !== 'cancelled') ?? null
     if (
       existingReservation &&
       existingReservation.createdById !== currentUserId &&

@@ -21,7 +21,7 @@ type Commission = {
 }
 
 const money = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
-const labels: Record<string, string> = { waiting_entry: 'Aguardando entrada', partially_released: 'Liberada parcialmente', released: 'Liberada', partially_paid: 'Paga parcialmente', paid: 'Paga' }
+const labels: Record<string, string> = { waiting_entry: 'Aguardando entrada', partially_released: 'Liberada parcialmente', released: 'Liberada', partially_paid: 'Paga parcialmente', paid: 'Paga', cancelled: 'Venda cancelada' }
 const today = () => new Date().toISOString().slice(0, 10)
 
 function CommissionsContent() {

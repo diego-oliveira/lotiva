@@ -450,7 +450,7 @@ model Lot {
   block        Block         @relation(fields: [blockId], references: [id])
   reservations Reservation[]
   proposals    Proposal[]
-  sale         Sale? // 👈 one-to-one back relation
+  sales        Sale[]
   events       LotEvent[]
   publicInterests PublicLotInterest[]
 }
@@ -510,7 +510,7 @@ model Reservation {
   proposals Proposal[]
   sale      Sale? // 👈 if only one sale can reference a reservation
 
-  @@unique([lotId]) // 👈 prevents multiple reservations for the same lot
+  @@index([lotId, status])
   @@index([createdById])
 }
 
@@ -563,7 +563,7 @@ model Sale {
   id               String    @id @default(uuid())
   userId           String
   createdById      String?
-  lotId            String    @unique
+  lotId            String
   reservationId    String?   @unique
   proposalId       String?   @unique
   salePrice        Decimal   @db.Decimal(15, 2)
@@ -575,6 +575,9 @@ model Sale {
   firstDueDate     DateTime?
   annualAdjustment Boolean   @default(true)
   totalValue       Decimal   @db.Decimal(15, 2)
+  status           String    @default("active")
+  cancelledAt      DateTime?
+  cancellationReason String? @db.Text
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -592,6 +595,8 @@ model Sale {
   commissions SaleCommission[]
 
   @@index([createdById, createdAt])
+  @@index([lotId, status])
+  @@index([status, createdAt])
 }
 
 model SaleCommission {

@@ -20,7 +20,7 @@ export async function GET() {
               development: true,
             },
           },
-          sale: { select: { id: true } },
+          sales: { where: { status: 'active' }, select: { id: true }, take: 1 },
           reservations: {
             where: {
               cancelledAt: null,

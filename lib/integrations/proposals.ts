@@ -102,7 +102,7 @@ async function proposalLot(tx: Prisma.TransactionClient, developmentId: string, 
   const candidates = await tx.lot.findMany({
     where: { blockId: { in: blockIds } },
     include: {
-      sale: { select: { id: true } },
+      sales: { where: { status: 'active' }, select: { id: true } },
       block: { include: { development: { include: { settings: true } } } },
       reservations: { orderBy: { createdAt: 'desc' } },
     },
@@ -123,7 +123,7 @@ export async function createIntegrationProposal(context: IntegrationContext, bod
   try {
     const result = await prisma.$transaction(async (tx) => {
       const lot = await proposalLot(tx, development.id, input.values.block, input.values.lot)
-      if (lot.sale || lot.status === 'sold') throw new IntegrationError(409, 'LOT_UNAVAILABLE', 'O lote já foi vendido.')
+      if (lot.sales.length || lot.status === 'sold') throw new IntegrationError(409, 'LOT_UNAVAILABLE', 'O lote já foi vendido.')
       let mainValues = input.values
       if (input.coBuyer?.relationshipType === 'spouse') mainValues = { ...mainValues, maritalStatus: 'Casado' }
       if (input.coBuyer?.relationshipType === 'partner') mainValues = { ...mainValues, maritalStatus: 'Uniao estavel' }
@@ -357,7 +357,7 @@ export async function completeIntegrationProposalBuyer(context: IntegrationConte
 export async function getIntegrationProposal(context: IntegrationContext, proposalId: string) {
   const proposal = await prisma.proposal.findFirst({
     where: { id: proposalId, integrationRequests: { some: { apiKeyId: context.key.id, proposalId } } },
-    include: { user: true, coBuyer: true, sale: { select: { id: true } }, lot: { include: { block: true, sale: { select: { id: true } } } }, reservation: { select: { id: true } } },
+    include: { user: true, coBuyer: true, sale: { select: { id: true } }, lot: { include: { block: true, sales: { where: { status: 'active' }, select: { id: true } } } }, reservation: { select: { id: true } } },
   })
   if (!proposal) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Proposta não encontrada para esta chave.')
   if (!proposal.lot.block.developmentId) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Empreendimento da proposta não encontrado.')
@@ -405,7 +405,7 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
   if (replay) return replay
   const proposal = await prisma.proposal.findFirst({
     where: { id: proposalId, integrationRequests: { some: { apiKeyId: context.key.id, proposalId } } },
-    include: { user: true, coBuyer: true, lot: { include: { block: { include: { development: true } }, sale: { select: { id: true } } } }, reservation: true, sale: { select: { id: true } } },
+    include: { user: true, coBuyer: true, lot: { include: { block: { include: { development: true } }, sales: { where: { status: 'active' }, select: { id: true } } } }, reservation: true, sale: { select: { id: true } } },
   })
   if (!proposal) throw new IntegrationError(404, 'PROPOSAL_NOT_FOUND', 'Proposta não encontrada para esta chave.')
   const developmentId = proposal.lot.block.developmentId
@@ -425,7 +425,7 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
           coBuyer: true,
           lot: {
             include: {
-              sale: true,
+              sales: { where: { status: 'active' } },
               block: {
                 include: {
                   development: {
@@ -442,7 +442,7 @@ export async function convertIntegrationProposal(context: IntegrationContext, pr
           sale: true,
         },
       })
-      if (!fresh || fresh.status !== 'approved' || fresh.sale || fresh.lot.sale || fresh.lot.status === 'sold') throw new IntegrationError(409, 'PROPOSAL_NOT_CONVERTIBLE', 'A proposta ou o lote mudou e não pode ser convertido.')
+      if (!fresh || fresh.status !== 'approved' || fresh.sale || fresh.lot.sales.length || fresh.lot.status === 'sold') throw new IntegrationError(409, 'PROPOSAL_NOT_CONVERTIBLE', 'A proposta ou o lote mudou e não pode ser convertido.')
       const freshMissing = [...missingLegalData(fresh.user), ...(fresh.coBuyer ? missingLegalData(fresh.coBuyer, 'conjuge.') : [])]
       if (freshMissing.length) throw new IntegrationError(422, 'BUYER_DATA_INCOMPLETE', 'Complete os dados contratuais dos compradores antes da conversão.', freshMissing.map((campo) => ({ campo, mensagem: 'Campo obrigatório para gerar o contrato.' })))
       const reservation = fresh.reservation

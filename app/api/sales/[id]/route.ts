@@ -120,6 +120,7 @@ export async function PUT(req: Request, { params }: Params) {
     const existingSale = await prisma.sale.findFirst({
       where: {
         id,
+        status: 'active',
         ...saleAccessWhere(currentUserId),
       },
       select: {
@@ -448,51 +449,6 @@ export async function PUT(req: Request, { params }: Params) {
   }
 }
 
-export async function DELETE(_: Request, { params }: Params) {
-  const auth = await requireAuthenticatedUser()
-  if (auth.response) return auth.response
-  const currentUserId = auth.session.user.id
-
-  const { id } = await params
-
-  try {
-    const canAccessSale = await prisma.sale.findFirst({
-      where: {
-        id,
-        ...saleAccessWhere(currentUserId),
-      },
-      select: { id: true, lot: { select: { block: { select: { developmentId: true } } } } },
-    })
-    const developmentId = canAccessSale?.lot.block.developmentId
-    if (!developmentId || !(await hasDevelopmentPermission(currentUserId, developmentId, 'admin'))) return forbiddenResponse()
-
-    // Start a transaction to ensure data consistency
-    await prisma.$transaction(async (prisma) => {
-      // Get the sale to find the lot ID
-      const sale = await prisma.sale.findUnique({
-        where: { id },
-        select: { lotId: true }
-      })
-
-      if (!sale) {
-        throw new Error('Sale not found')
-      }
-
-      // Delete the sale
-      await prisma.sale.delete({
-        where: { id }
-      })
-
-      // Update lot status back to available
-      await prisma.lot.update({
-        where: { id: sale.lotId },
-        data: { status: 'available' }
-      })
-    })
-
-    return NextResponse.json({ deleted: true })
-  } catch (error: any) {
-    console.error('Error deleting sale:', error)
-    return NextResponse.json({ error: 'Failed to delete sale.' }, { status: 500 })
-  }
+export async function DELETE() {
+  return NextResponse.json({ error: 'Vendas não podem ser apagadas. Use o cancelamento com motivo para preservar o histórico.' }, { status: 405 })
 }

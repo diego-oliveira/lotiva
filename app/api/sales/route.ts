@@ -108,6 +108,7 @@ export async function GET() {
     {
       canManagePayments: await hasDevelopmentPermission(currentUserId, developmentId, 'issuePayments'),
       canCancelPayments: await hasDevelopmentPermission(currentUserId, developmentId, 'cancelPayments'),
+      canCancelSale: await hasDevelopmentPermission(currentUserId, developmentId, 'admin'),
       canApproveAdjustments: await hasDevelopmentPermission(currentUserId, developmentId, 'approveAdjustments'),
       canReconcilePayments: await hasDevelopmentPermission(currentUserId, developmentId, 'reconcilePayments'),
     },
@@ -151,6 +152,7 @@ export async function GET() {
       ...sale,
       canManagePayments: Boolean(permissions?.canManagePayments),
       canCancelPayments: Boolean(permissions?.canCancelPayments),
+      canCancelSale: Boolean(permissions?.canCancelSale),
       canApproveAdjustments: Boolean(permissions?.canApproveAdjustments),
       canReconcilePayments: Boolean(permissions?.canReconcilePayments),
       paymentConnections: companyId ? paymentConnectionsByCompany[companyId] ?? [] : [],
@@ -197,7 +199,7 @@ export async function POST(req: Request) {
             },
           },
         },
-        sale: true,
+        sales: { where: { status: 'active' }, select: { id: true } },
         reservations: {
           orderBy: { createdAt: 'desc' },
         },
@@ -206,7 +208,7 @@ export async function POST(req: Request) {
     if (!lot || !lot.block.development) return forbiddenResponse()
     const development = lot.block.development
     if (!(await hasDevelopmentPermission(currentUserId, development.id, 'sales'))) return forbiddenResponse()
-    if (lot.sale || lot.status === 'sold') {
+    if (lot.sales.length || lot.status === 'sold') {
       return NextResponse.json({ error: 'Este lote ja foi vendido.' }, { status: 400 })
     }
 

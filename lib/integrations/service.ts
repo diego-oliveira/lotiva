@@ -9,14 +9,14 @@ type Db = Prisma.TransactionClient | typeof prisma
 export async function findIntegrationLot(db: Db, developmentId: string, block: string, identifier: string) {
   const blocks = await db.block.findMany({ where: { developmentId }, select: { id: true, identifier: true } })
   const ids = blocks.filter((item) => normalizeIdentifier(item.identifier) === normalizeIdentifier(block)).map((item) => item.id)
-  const candidates = ids.length ? await db.lot.findMany({ where: { blockId: { in: ids } }, include: { block: { select: { identifier: true } }, sale: { select: { id: true } }, reservations: { where: { cancelledAt: null, status: { not: 'cancelled' } }, select: { id: true } } } }) : []
+  const candidates = ids.length ? await db.lot.findMany({ where: { blockId: { in: ids } }, include: { block: { select: { identifier: true } }, sales: { where: { status: 'active' }, select: { id: true } }, reservations: { where: { cancelledAt: null, status: { not: 'cancelled' } }, select: { id: true } } } }) : []
   const lots = candidates.filter((item) => normalizeIdentifier(item.identifier) === normalizeIdentifier(identifier))
   if (!lots.length) throw new IntegrationError(404, 'LOT_NOT_FOUND', 'Lote não encontrado neste empreendimento.')
   if (lots.length > 1) throw new IntegrationError(409, 'AMBIGUOUS_LOT', 'Identificação de lote duplicada. Confira o cadastro no Lotiva.')
   return lots[0]
 }
-export function integrationLotStatus(lot: { status: string; sale: unknown; reservations: unknown[] }) {
-  if (lot.sale || lot.status === 'sold') return 'vendido'
+export function integrationLotStatus(lot: { status: string; sales?: unknown[]; sale?: unknown; reservations: unknown[] }) {
+  if ((lot.sales?.length ?? 0) > 0 || lot.sale || lot.status === 'sold') return 'vendido'
   if (lot.status === 'on_hold') return 'bloqueado'
   if (lot.reservations.length || lot.status === 'reserved') return 'reservado'
   return lot.status === 'available' ? 'disponivel' : 'bloqueado'

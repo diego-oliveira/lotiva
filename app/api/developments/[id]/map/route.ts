@@ -34,7 +34,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
               mapXPercent: true,
               mapYPercent: true,
               block: { select: { id: true, identifier: true } },
-              sale: { select: { id: true } },
+              sales: { where: { status: 'active' }, select: { id: true }, take: 1 },
               reservations: {
                 where: {
                   cancelledAt: null,
@@ -59,7 +59,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     map: development.map,
     lots: development.blocks.flatMap((block) => block.lots.map((lot) => ({
       ...lot,
-      effectiveStatus: lot.sale || lot.status === 'sold'
+      effectiveStatus: lot.sales.length > 0 || lot.status === 'sold'
         ? 'sold'
         : lot.reservations.length > 0
           ? 'reserved'

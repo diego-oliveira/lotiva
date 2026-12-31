@@ -34,11 +34,11 @@ function validateInterestPayload(data: any) {
 
 function getEffectiveStatus(lot: {
   status: string
-  sale: { id: string } | null
+  sales: Array<{ id: string }>
   reservations: Array<{ id: string }>
   _count: { publicInterests: number }
 }) {
-  if (lot.sale || lot.status === 'sold') return 'sold'
+  if (lot.sales.length || lot.status === 'sold') return 'sold'
   if (lot.reservations.length > 0) return 'reserved'
   if (lot.status === 'on_hold') return 'on_hold'
   if (lot._count.publicInterests > 0) return 'requested'
@@ -72,7 +72,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
               status: true,
               mapXPercent: true,
               mapYPercent: true,
-              sale: { select: { id: true } },
+              sales: { where: { status: 'active' }, select: { id: true }, take: 1 },
               reservations: {
                 where: {
                   cancelledAt: null,
@@ -163,7 +163,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       identifier: true,
       status: true,
       block: { select: { identifier: true } },
-      sale: { select: { id: true } },
+      sales: { where: { status: 'active' }, select: { id: true }, take: 1 },
       reservations: {
         where: {
           cancelledAt: null,
@@ -176,7 +176,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     },
   })
   if (!lot) return NextResponse.json({ error: 'Lote nao encontrado.' }, { status: 404 })
-  if (lot.sale || lot.status === 'sold') {
+  if (lot.sales.length || lot.status === 'sold') {
     return NextResponse.json({ error: 'Este lote ja foi vendido.' }, { status: 400 })
   }
   if (lot.reservations.length > 0 || lot.status === 'reserved') {
